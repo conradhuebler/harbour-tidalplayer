@@ -1,5 +1,7 @@
 import QtQuick 2.0
 import io.thp.pyotherside 1.5
+import "../rest"
+import org.nemomobile.configuration 1.0
 
 Item {
     id: root
@@ -179,8 +181,482 @@ Item {
     property int playlist_duration: 0
     property int playlist_track_id: 0
 
+    // Python-free backend (qml/rest) instead of PyOtherSide. The value comes
+    // straight from the configuration: applicationWindow.settings is filled
+    // later than the children below complete. It is frozen at first use, so
+    // switching it in Settings takes effect after a restart. - Claude Generated
+    ConfigurationValue {
+        id: restBackendConfig
+        key: "/useRestBackend"
+        defaultValue: false
+    }
+    property var _useRestFrozen: undefined
+    function useRestBackend() {
+        if (_useRestFrozen === undefined)
+            _useRestFrozen = !!restBackendConfig.value
+        return _useRestFrozen
+    }
+    // What every `pythonTidal.call(...)` below talks to.
+    property var pythonTidal: useRestBackend() ? restBridge : pythonItem
+
+    RestPython {
+        id: restBridge
+        Component.onCompleted: {
+            if (!root.useRestBackend()) return
+            if (applicationWindow.settings.debugLevel >= 1)
+                console.log("TIDAL: using the REST backend (no Python)")
+            root.registerHandlers(restBridge)
+            root.backendInitialized = true
+        }
+    }
+
+    // Connects the backend signals to the QML signal surface. `py` is the
+    // PyOtherSide Python item or the REST bridge: both offer setHandler().
+    function registerHandlers(py) {
+            // Login Handler
+            py.setHandler('get_url', function(newvalue) {
+                tidalApi.authUrl(newvalue)
+            })
+            py.setHandler('oauth_success', function() {
+                tidalApi.loginSuccess()
+            })
+            py.setHandler('oauth_login_success', function() {
+                tidalApi.loginSuccess()
+            })
+            // we have both here
+            //
+            py.setHandler('oauth_failed', function() {
+                tidalApi.loginFailed()
+            })
+
+            py.setHandler('oauth_login_failed', function() {
+                tidalApi.loginFailed()
+            })
+            // lets remove soon one
+
+            py.setHandler('get_token', function(type, token, rtoken, date) {
+                if (settings.debugLevel >= 3) {
+                    console.log("AUTH: Got new token from session - type:", type, "token:", token, "rtoken:", rtoken, "expiry:", date)
+                } else if (settings.debugLevel >= 1) {
+                    console.log("AUTH: Got new token from session")
+                }
+                tidalApi.oAuthSuccess(type, token, rtoken, date)
+            })
+
+            py.setHandler('oauth_refresh', function(token, rtoken, expiry) {
+                if (settings.debugLevel >= 3) {
+                    console.log("AUTH: Got refreshed token - token:", token, "rtoken:", rtoken, "expiry:", expiry)
+                } else if (settings.debugLevel >= 1) {
+                    console.log("AUTH: Got refreshed token from session")
+                }
+                tidalApi.oAuthRefresh(token)
+                // Update AuthManager with all token info
+                authManager.refreshTokens(token, rtoken, expiry)
+                
+                // Note: Session reinitialization after token refresh may not be necessary
+                // The existing session should continue working with the refreshed tokens
+            })
+
+            // Enhanced Debug Handlers - synchronized with Python debug levels
+            py.setHandler('printConsole', function(string) {
+                if (settings.debugLevel >= 2) {
+                    console.log("TIDAL: " + string)
+                }
+            })
+            
+            // Python debug level handlers
+            py.setHandler('pythonDebugNormal', function(message) {
+                if (applicationWindow.settings.debugLevel >= 1) {
+                    console.log(message)
+                }
+            })
+            
+            py.setHandler('pythonDebugInfo', function(message) {
+                if (applicationWindow.settings.debugLevel >= 2) {
+                    console.log(message)
+                }
+            })
+            
+            py.setHandler('pythonDebugVerbose', function(message) {
+                if (applicationWindow.settings.debugLevel >= 3) {
+                    console.log(message)
+                }
+            })
+
+
+            py.setHandler('cacheTrack', function(track_info) {
+                tidalApi.cacheTrack(track_info)
+            })
+            py.setHandler('cacheArtist', function(artist_info) {
+                tidalApi.cacheArtist(artist_info)
+            })
+            py.setHandler('cacheAlbum', function(album_info) {
+                tidalApi.cacheAlbum(album_info)
+            })
+            py.setHandler('cachePlaylist', function(playlist_info) {
+                tidalApi.cachePlaylist(playlist_info)
+            })
+            py.setHandler('cacheMix', function(mix_info) {
+                tidalApi.cacheMix(mix_info)
+            })            
+
+            py.setHandler('TopTrackofArtist', function(track_info) {
+                tidalApi.topTracksofArtist(track_info)
+            })
+
+            py.setHandler('RadioTrackofArtist', function(track_info) {
+                tidalApi.radioTrackofArtist(track_info)
+            })            
+
+            py.setHandler('AlbumofArtist', function(album_info) {
+                tidalApi.albumofArtist(album_info)
+            })
+
+            py.setHandler('SimilarArtist', function(artist_info) {
+                //cacheManager.saveArtistToCache(artist_info)
+                tidalApi.cacheArtist(artist_info)
+                tidalApi.similarArtist(artist_info)
+            })
+
+            py.setHandler('noSimilarArtists', function() {
+                tidalApi.noSimilarArtists()
+            })
+
+            py.setHandler('foundTrack', function(track_info) {
+                tidalApi.foundTrack(track_info)
+            })
+
+            py.setHandler('foundAlbum', function(album_info) {
+                tidalApi.foundAlbum(album_info)
+            })
+
+            py.setHandler('foundArtist', function(artist_info) {
+                tidalApi.foundArtist(artist_info)
+            })
+
+
+            py.setHandler('foundPlaylist', function(playlist_info) {
+                tidalApi.foundPlaylist(playlist_info)
+            })
+
+
+            py.setHandler('foundVideo', function(video_info) {
+                tidalApi.foundVideo(video_info)
+            })
+
+            // PERFORMANCE: Batch signal handlers - emit batch signals directly
+            py.setHandler('foundTracksBatch', function(tracks_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received tracks batch:", tracks_array.length, "tracks")
+                tidalApi.foundTracksBatch(tracks_array)
+            })
+
+            // Python always sends this at the end of genericSearch (also on empty results/errors)
+            py.setHandler('searchFinished', function() {
+                completeSearchRequest("searchFinished", null)
+            })
+
+            py.setHandler('foundArtistsBatch', function(artists_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received artists batch:", artists_array.length, "artists")
+                tidalApi.foundArtistsBatch(artists_array)
+            })
+
+            py.setHandler('foundAlbumsBatch', function(albums_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received albums batch:", albums_array.length, "albums")
+                tidalApi.foundAlbumsBatch(albums_array)
+            })
+
+            py.setHandler('foundPlaylistsBatch', function(playlists_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received playlists batch:", playlists_array.length, "playlists")
+                tidalApi.foundPlaylistsBatch(playlists_array)
+            })
+
+            py.setHandler('foundVideosBatch', function(videos_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received videos batch:", videos_array.length, "videos")
+                for (var i = 0; i < videos_array.length; i++) {
+                    tidalApi.foundVideo(videos_array[i])
+                }
+            })
+
+            py.setHandler('foundMixesBatch', function(mixes_array) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Received mixes batch:", mixes_array.length, "mixes")
+                for (var i = 0; i < mixes_array.length; i++) {
+                    tidalApi.foundMix(mixes_array[i])
+                }
+            })
+
+
+            py.setHandler('FavAlbums', function(album_info) {
+                tidalApi.favAlbums(album_info)
+            })
+
+            py.setHandler('FavTracks', function(track_info) {
+                tidalApi.favTracks(track_info)
+            })
+
+            py.setHandler('FavArtist', function(artist_info) {
+                tidalApi.favArtists(artist_info)
+            })
+
+            py.setHandler('foundPlaylist', function(playlist_info) {
+                tidalApi.foundPlaylist(playlist_info)
+            })
+
+            // Search Handler
+            py.setHandler('addTrack', function(id, title, album, artist, image, duration) {
+                tidalApi.trackAdded(id, title, album, artist, image, duration)
+            })
+            py.setHandler('addArtist', function(id, name, image) {
+                tidalApi.artistAdded(id, name, image)
+            })
+            py.setHandler('addAlbum', function(id, title, artist, image, duration) {
+                tidalApi.albumAdded(id, title, artist, image, duration)
+            })
+            py.setHandler('addPlaylist', function(id, name, image, duration, uid) {
+                tidalApi.playlistSearchAdded(id, name, image, duration, uid)
+            })
+
+
+            // Search Finished Handler
+            py.setHandler('trackSearchFinished', function() {
+                tidalApi.trackSearchFinished()
+            })
+            py.setHandler('artistsSearchFinished', function() {
+                tidalApi.artistSearchFinished()
+            })
+            py.setHandler('albumsSearchFinished', function() {
+                tidalApi.albumSearchFinished()
+            })
+
+            // Legacy fillStarted/fillFinished/addTracktoPL handlers removed -
+            // collection loaders now use the unified 'playlist_load' batch signal.
+
+            // Info Handler
+            py.setHandler('trackInfo', function(id, title, album, artist, image, duration) {
+                tidalApi.trackChanged(id, title, album, artist, image, duration)
+            })
+            py.setHandler('albumInfo', function(id, title, artist, image) {
+                tidalApi.albumChanged(id, title, artist, image)
+            })
+            py.setHandler('artistInfo', function(id, name, img) {
+                tidalApi.artistChanged(id, name, img)
+            })
+
+            // Playlist Handler
+            //py.setHandler('addPersonalPlaylist', function(id, name, image, num_tracks, description, duration) {
+            //    tidalApi.personalPlaylistAdded(id, name, image, num_tracks, description, duration)
+            //})
+
+            py.setHandler('addPersonalPlaylist', function(playlist_info) {
+                tidalApi.personalPlaylistAdded(playlist_info)
+            })
+
+            py.setHandler('setPlaylist', function(id, title, image, num_tracks, description, duration) {
+                tidalApi.playlistAdded(id, title, image, num_tracks, description, duration)
+            })
+            py.setHandler('currentTrackInfo', function(title, track_num, album, artist, duration, album_image, artist_image) {
+                tidalApi.currentTrackInfo(title, track_num, album, artist, duration, album_image, artist_image)
+            })
+
+             // URL Handler
+            py.setHandler('playUrl', function(url) {
+                mediaPlayer.source = url
+                mediaPlayer.play()
+            })
+
+            /* new handler will be placed here */
+
+            py.setHandler('search_results', function(search_result) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log(search_result)
+                searchResults(search_result)
+            })
+
+            py.setHandler('playback_info', function(info) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("TidalApi: playback_info received - preload:", root.pendingPreloadId, "crossfade:", root.pendingCrossfadeId)
+                if (applicationWindow.settings.debugLevel >= 1) {
+                        if (info.url) {
+                        var urlStr = String(info.url)
+                        var hasToken = urlStr.indexOf('token') !== -1
+                        var safeUrl = hasToken ? urlStr.split('?')[0] + "?token=***" : urlStr
+                        console.log("TIDAL: URL received:", safeUrl.substring(0, 100) + "...")
+                    } else {
+                        console.log("TIDAL: URL received: NO URL")
+                    }
+                    console.log("TidalApi: Track info:", info.track ? JSON.stringify(info.track).substring(0, 200) + "..." : "NO TRACK")
+                    
+                    // Additional debug for 403 investigation
+                    if (info.url) {
+                        var urlStr = String(info.url)
+                        var urlParts = urlStr.split('?')
+                        console.log("TidalApi: Base URL:", urlParts[0])
+                        if (urlParts.length > 1) {
+                            var queryStr = String(urlParts[1])
+                            console.log("TidalApi: Has query params:", queryStr.length > 0 ? "YES" : "NO")
+                            // Check for token-like parameters
+                            var hasToken = queryStr.indexOf('token') !== -1 || queryStr.indexOf('Token') !== -1 || queryStr.indexOf('TOKEN') !== -1
+                            console.log("TidalApi: Has token param:", hasToken ? "YES" : "NO")
+                            if (applicationWindow.settings.debugLevel >= 2) {
+                                console.log("TidalApi: Query params:", queryStr.substring(0, 50) + "...")
+                            }
+                        }
+                    }
+                    
+                    if (info.track) {
+                        console.log("TidalApi: Track ID:", info.track.id || info.track.trackid || "UNKNOWN")
+                        console.log("TidalApi: Track title:", info.track.title || "UNKNOWN")
+                    }
+                }
+                
+                // Get track ID (could be either .id or .trackid)
+                var trackId = info.track.id || info.track.trackid
+                
+                // Check if this is a preload request
+                if (root.pendingPreloadId && trackId && trackId.toString() === root.pendingPreloadId.toString()) {
+                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                        console.log("TidalApi: Processing preload response for track", trackId)
+
+                    // Emit preload signal instead of normal playback
+                    preloadUrlReady(trackId.toString(), info.url)
+                    root.pendingPreloadId = "" // Clear the flag
+                    return
+                }
+                
+                // Check if this is a crossfade request
+                if (root.pendingCrossfadeId && trackId && trackId.toString() === root.pendingCrossfadeId.toString()) {
+                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                        console.log("TidalApi: Processing crossfade response for track", trackId)
+
+                    // Emit crossfade signal instead of normal playback
+                    crossfadeUrlReady(trackId.toString(), info.url)
+                    root.pendingCrossfadeId = "" // Clear the flag
+                    return
+                }
+                
+                // Normal playback handling
+                if (applicationWindow.settings.debugLevel >= 1) {
+                    console.log("TidalApi: Processing normal playback for track", trackId, "timestamp:", Date.now())
+                }
+
+                mediaController.playUrl(info.url)
+                currentPlayback(info.track)
+                tidalApi.current_track_title = info.track.title
+                tidalApi.current_track_artist = info.track.artist
+                tidalApi.current_track_album = info.track.album
+                tidalApi.current_track_image = info.track.image
+            })
+
+            // Unified batch loader - sent atomically by Python after all
+            // cacheTrack calls. The mode-to-operation dispatch lives in
+            // PlaylistManager so this layer only carries the wire format.
+            py.setHandler('playlist_load', function(payload) {
+                playlistManager.applyLoad(payload)
+            })
+
+            // Response Loading started
+            py.setHandler('loadingStarted', function() {
+                root.loading = true
+            })
+
+            // Response Loading finished
+            py.setHandler('loadingFinished', function() {
+                root.loading = false
+            })
+
+            py.setHandler('apiError', function(error) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("api-error: " + error)
+            })
+
+            py.setHandler('playlistTrackAdded', function(track_info) {
+                root.playlistTrackAdded(track_info)
+            })
+
+            py.setHandler('albumTrackAdded', function(track_info) {
+                root.albumTrackAdded(track_info)
+            })
+
+            py.setHandler('mixTrackAdded', function(track_info) {
+                root.mixTrackAdded(track_info)
+            })
+
+            py.setHandler('recentAlbum', function(album_info)
+            {
+                root.recentAlbum(album_info)
+            })
+
+            py.setHandler('recentArtist', function(artist_info)
+            {
+                root.recentArtist(artist_info)
+            })
+
+            py.setHandler('recentPlaylist', function(playlist_info)
+            {
+                root.recentPlaylist(playlist_info)
+            })
+
+            py.setHandler('recentMix', function(mix_info)
+            {
+                root.recentMix(mix_info)
+            })
+
+            py.setHandler('recentTrack', function(track_info)
+            {
+                root.recentTrack(track_info)
+            })
+
+            py.setHandler('foryouAlbum', function(album_info)
+            {
+                root.foryouAlbum(album_info)
+            })
+
+            py.setHandler('foryouArtist', function(artist_info)
+            {
+                root.foryouArtist(artist_info)
+            })
+
+            py.setHandler('foryouPlaylist', function(playlist_info)
+            {
+                root.foryouPlaylist(playlist_info)
+            })
+
+            py.setHandler('foryouMix', function(mix_info)
+            {
+                root.foryouMix(mix_info)
+            })
+
+            py.setHandler('customMix', function(mix_info, mixType)
+            {
+                root.customMix(mix_info, mixType)
+            })
+
+            py.setHandler('topArtist', function(artist_info)
+            {
+                if (settings.debugLevel >= 3) {
+                    console.log("TIDAL: topArtist data:", artist_info)
+                } else if (settings.debugLevel >= 2) {
+                    console.log("TIDAL: topArtist received:", artist_info ? "data" : "no data")
+                }
+                root.topArtist(artist_info)
+            })
+
+            // Favorites status updates - handled here since FavoritesManager
+            // no longer runs its own Python instance - Claude Generated
+            py.setHandler('updateFavorite', function(id, status) {
+                favManager.addFavoriteInfo(id, status)
+                favManager.updateFavorite(id, status)
+            })
+
+    }
+
     Python {
-        id: pythonTidal
+        id: pythonItem
 
         onError: {
             // Handle PyOtherSide errors and show them in UI
@@ -309,6 +785,7 @@ Item {
         }
 
         Component.onCompleted: {
+            if (root.useRestBackend()) return   // REST backend: no Python, see restBridge
             // DEBUG: TidalAPI initialization
             if (applicationWindow.settings.debugLevel >= 1) {
                 console.log("TIDAL: Starting Python backend initialization...")
@@ -322,445 +799,7 @@ Item {
                 console.log("TIDAL: Attempting to import tidal.py and dependencies...")
             }
 
-            // Login Handler
-            setHandler('get_url', function(newvalue) {
-                tidalApi.authUrl(newvalue)
-            })
-            setHandler('oauth_success', function() {
-                tidalApi.loginSuccess()
-            })
-            setHandler('oauth_login_success', function() {
-                tidalApi.loginSuccess()
-            })
-            // we have both here
-            //
-            setHandler('oauth_failed', function() {
-                tidalApi.loginFailed()
-            })
-
-            setHandler('oauth_login_failed', function() {
-                tidalApi.loginFailed()
-            })
-            // lets remove soon one
-
-            setHandler('get_token', function(type, token, rtoken, date) {
-                if (settings.debugLevel >= 3) {
-                    console.log("AUTH: Got new token from session - type:", type, "token:", token, "rtoken:", rtoken, "expiry:", date)
-                } else if (settings.debugLevel >= 1) {
-                    console.log("AUTH: Got new token from session")
-                }
-                tidalApi.oAuthSuccess(type, token, rtoken, date)
-            })
-
-            setHandler('oauth_refresh', function(token, rtoken, expiry) {
-                if (settings.debugLevel >= 3) {
-                    console.log("AUTH: Got refreshed token - token:", token, "rtoken:", rtoken, "expiry:", expiry)
-                } else if (settings.debugLevel >= 1) {
-                    console.log("AUTH: Got refreshed token from session")
-                }
-                tidalApi.oAuthRefresh(token)
-                // Update AuthManager with all token info
-                authManager.refreshTokens(token, rtoken, expiry)
-                
-                // Note: Session reinitialization after token refresh may not be necessary
-                // The existing session should continue working with the refreshed tokens
-            })
-
-            // Enhanced Debug Handlers - synchronized with Python debug levels
-            setHandler('printConsole', function(string) {
-                if (settings.debugLevel >= 2) {
-                    console.log("TIDAL: " + string)
-                }
-            })
-            
-            // Python debug level handlers
-            setHandler('pythonDebugNormal', function(message) {
-                if (applicationWindow.settings.debugLevel >= 1) {
-                    console.log(message)
-                }
-            })
-            
-            setHandler('pythonDebugInfo', function(message) {
-                if (applicationWindow.settings.debugLevel >= 2) {
-                    console.log(message)
-                }
-            })
-            
-            setHandler('pythonDebugVerbose', function(message) {
-                if (applicationWindow.settings.debugLevel >= 3) {
-                    console.log(message)
-                }
-            })
-
-
-            setHandler('cacheTrack', function(track_info) {
-                tidalApi.cacheTrack(track_info)
-            })
-            setHandler('cacheArtist', function(artist_info) {
-                tidalApi.cacheArtist(artist_info)
-            })
-            setHandler('cacheAlbum', function(album_info) {
-                tidalApi.cacheAlbum(album_info)
-            })
-            setHandler('cachePlaylist', function(playlist_info) {
-                tidalApi.cachePlaylist(playlist_info)
-            })
-            setHandler('cacheMix', function(mix_info) {
-                tidalApi.cacheMix(mix_info)
-            })            
-
-            setHandler('TopTrackofArtist', function(track_info) {
-                tidalApi.topTracksofArtist(track_info)
-            })
-
-            setHandler('RadioTrackofArtist', function(track_info) {
-                tidalApi.radioTrackofArtist(track_info)
-            })            
-
-            setHandler('AlbumofArtist', function(album_info) {
-                tidalApi.albumofArtist(album_info)
-            })
-
-            setHandler('SimilarArtist', function(artist_info) {
-                //cacheManager.saveArtistToCache(artist_info)
-                tidalApi.cacheArtist(artist_info)
-                tidalApi.similarArtist(artist_info)
-            })
-
-            setHandler('noSimilarArtists', function() {
-                tidalApi.noSimilarArtists()
-            })
-
-            setHandler('foundTrack', function(track_info) {
-                tidalApi.foundTrack(track_info)
-            })
-
-            setHandler('foundAlbum', function(album_info) {
-                tidalApi.foundAlbum(album_info)
-            })
-
-            setHandler('foundArtist', function(artist_info) {
-                tidalApi.foundArtist(artist_info)
-            })
-
-
-            setHandler('foundPlaylist', function(playlist_info) {
-                tidalApi.foundPlaylist(playlist_info)
-            })
-
-
-            setHandler('foundVideo', function(video_info) {
-                tidalApi.foundVideo(video_info)
-            })
-
-            // PERFORMANCE: Batch signal handlers - emit batch signals directly
-            setHandler('foundTracksBatch', function(tracks_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received tracks batch:", tracks_array.length, "tracks")
-                tidalApi.foundTracksBatch(tracks_array)
-            })
-
-            // Python always sends this at the end of genericSearch (also on empty results/errors)
-            setHandler('searchFinished', function() {
-                completeSearchRequest("searchFinished", null)
-            })
-
-            setHandler('foundArtistsBatch', function(artists_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received artists batch:", artists_array.length, "artists")
-                tidalApi.foundArtistsBatch(artists_array)
-            })
-
-            setHandler('foundAlbumsBatch', function(albums_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received albums batch:", albums_array.length, "albums")
-                tidalApi.foundAlbumsBatch(albums_array)
-            })
-
-            setHandler('foundPlaylistsBatch', function(playlists_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received playlists batch:", playlists_array.length, "playlists")
-                tidalApi.foundPlaylistsBatch(playlists_array)
-            })
-
-            setHandler('foundVideosBatch', function(videos_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received videos batch:", videos_array.length, "videos")
-                for (var i = 0; i < videos_array.length; i++) {
-                    tidalApi.foundVideo(videos_array[i])
-                }
-            })
-
-            setHandler('foundMixesBatch', function(mixes_array) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Received mixes batch:", mixes_array.length, "mixes")
-                for (var i = 0; i < mixes_array.length; i++) {
-                    tidalApi.foundMix(mixes_array[i])
-                }
-            })
-
-
-            setHandler('FavAlbums', function(album_info) {
-                tidalApi.favAlbums(album_info)
-            })
-
-            setHandler('FavTracks', function(track_info) {
-                tidalApi.favTracks(track_info)
-            })
-
-            setHandler('FavArtist', function(artist_info) {
-                tidalApi.favArtists(artist_info)
-            })
-
-            setHandler('foundPlaylist', function(playlist_info) {
-                tidalApi.foundPlaylist(playlist_info)
-            })
-
-            // Search Handler
-            setHandler('addTrack', function(id, title, album, artist, image, duration) {
-                tidalApi.trackAdded(id, title, album, artist, image, duration)
-            })
-            setHandler('addArtist', function(id, name, image) {
-                tidalApi.artistAdded(id, name, image)
-            })
-            setHandler('addAlbum', function(id, title, artist, image, duration) {
-                tidalApi.albumAdded(id, title, artist, image, duration)
-            })
-            setHandler('addPlaylist', function(id, name, image, duration, uid) {
-                tidalApi.playlistSearchAdded(id, name, image, duration, uid)
-            })
-
-
-            // Search Finished Handler
-            setHandler('trackSearchFinished', function() {
-                tidalApi.trackSearchFinished()
-            })
-            setHandler('artistsSearchFinished', function() {
-                tidalApi.artistSearchFinished()
-            })
-            setHandler('albumsSearchFinished', function() {
-                tidalApi.albumSearchFinished()
-            })
-
-            // Legacy fillStarted/fillFinished/addTracktoPL handlers removed -
-            // collection loaders now use the unified 'playlist_load' batch signal.
-
-            // Info Handler
-            setHandler('trackInfo', function(id, title, album, artist, image, duration) {
-                tidalApi.trackChanged(id, title, album, artist, image, duration)
-            })
-            setHandler('albumInfo', function(id, title, artist, image) {
-                tidalApi.albumChanged(id, title, artist, image)
-            })
-            setHandler('artistInfo', function(id, name, img) {
-                tidalApi.artistChanged(id, name, img)
-            })
-
-            // Playlist Handler
-            //setHandler('addPersonalPlaylist', function(id, name, image, num_tracks, description, duration) {
-            //    tidalApi.personalPlaylistAdded(id, name, image, num_tracks, description, duration)
-            //})
-
-            setHandler('addPersonalPlaylist', function(playlist_info) {
-                tidalApi.personalPlaylistAdded(playlist_info)
-            })
-
-            setHandler('setPlaylist', function(id, title, image, num_tracks, description, duration) {
-                tidalApi.playlistAdded(id, title, image, num_tracks, description, duration)
-            })
-            setHandler('currentTrackInfo', function(title, track_num, album, artist, duration, album_image, artist_image) {
-                tidalApi.currentTrackInfo(title, track_num, album, artist, duration, album_image, artist_image)
-            })
-
-             // URL Handler
-            setHandler('playUrl', function(url) {
-                mediaPlayer.source = url
-                mediaPlayer.play()
-            })
-
-            /* new handler will be placed here */
-
-            setHandler('search_results', function(search_result) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log(search_result)
-                searchResults(search_result)
-            })
-
-            setHandler('playback_info', function(info) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("TidalApi: playback_info received - preload:", root.pendingPreloadId, "crossfade:", root.pendingCrossfadeId)
-                if (applicationWindow.settings.debugLevel >= 1) {
-                        if (info.url) {
-                        var urlStr = String(info.url)
-                        var hasToken = urlStr.indexOf('token') !== -1
-                        var safeUrl = hasToken ? urlStr.split('?')[0] + "?token=***" : urlStr
-                        console.log("TIDAL: URL received:", safeUrl.substring(0, 100) + "...")
-                    } else {
-                        console.log("TIDAL: URL received: NO URL")
-                    }
-                    console.log("TidalApi: Track info:", info.track ? JSON.stringify(info.track).substring(0, 200) + "..." : "NO TRACK")
-                    
-                    // Additional debug for 403 investigation
-                    if (info.url) {
-                        var urlStr = String(info.url)
-                        var urlParts = urlStr.split('?')
-                        console.log("TidalApi: Base URL:", urlParts[0])
-                        if (urlParts.length > 1) {
-                            var queryStr = String(urlParts[1])
-                            console.log("TidalApi: Has query params:", queryStr.length > 0 ? "YES" : "NO")
-                            // Check for token-like parameters
-                            var hasToken = queryStr.indexOf('token') !== -1 || queryStr.indexOf('Token') !== -1 || queryStr.indexOf('TOKEN') !== -1
-                            console.log("TidalApi: Has token param:", hasToken ? "YES" : "NO")
-                            if (applicationWindow.settings.debugLevel >= 2) {
-                                console.log("TidalApi: Query params:", queryStr.substring(0, 50) + "...")
-                            }
-                        }
-                    }
-                    
-                    if (info.track) {
-                        console.log("TidalApi: Track ID:", info.track.id || info.track.trackid || "UNKNOWN")
-                        console.log("TidalApi: Track title:", info.track.title || "UNKNOWN")
-                    }
-                }
-                
-                // Get track ID (could be either .id or .trackid)
-                var trackId = info.track.id || info.track.trackid
-                
-                // Check if this is a preload request
-                if (root.pendingPreloadId && trackId && trackId.toString() === root.pendingPreloadId.toString()) {
-                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                        console.log("TidalApi: Processing preload response for track", trackId)
-
-                    // Emit preload signal instead of normal playback
-                    preloadUrlReady(trackId.toString(), info.url)
-                    root.pendingPreloadId = "" // Clear the flag
-                    return
-                }
-                
-                // Check if this is a crossfade request
-                if (root.pendingCrossfadeId && trackId && trackId.toString() === root.pendingCrossfadeId.toString()) {
-                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                        console.log("TidalApi: Processing crossfade response for track", trackId)
-
-                    // Emit crossfade signal instead of normal playback
-                    crossfadeUrlReady(trackId.toString(), info.url)
-                    root.pendingCrossfadeId = "" // Clear the flag
-                    return
-                }
-                
-                // Normal playback handling
-                if (applicationWindow.settings.debugLevel >= 1) {
-                    console.log("TidalApi: Processing normal playback for track", trackId, "timestamp:", Date.now())
-                }
-
-                mediaController.playUrl(info.url)
-                currentPlayback(info.track)
-                tidalApi.current_track_title = info.track.title
-                tidalApi.current_track_artist = info.track.artist
-                tidalApi.current_track_album = info.track.album
-                tidalApi.current_track_image = info.track.image
-            })
-
-            // Unified batch loader - sent atomically by Python after all
-            // cacheTrack calls. The mode-to-operation dispatch lives in
-            // PlaylistManager so this layer only carries the wire format.
-            setHandler('playlist_load', function(payload) {
-                playlistManager.applyLoad(payload)
-            })
-
-            // Response Loading started
-            setHandler('loadingStarted', function() {
-                root.loading = true
-            })
-
-            // Response Loading finished
-            setHandler('loadingFinished', function() {
-                root.loading = false
-            })
-
-            setHandler('apiError', function(error) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("api-error: " + error)
-            })
-
-            setHandler('playlistTrackAdded', function(track_info) {
-                root.playlistTrackAdded(track_info)
-            })
-
-            setHandler('albumTrackAdded', function(track_info) {
-                root.albumTrackAdded(track_info)
-            })
-
-            setHandler('mixTrackAdded', function(track_info) {
-                root.mixTrackAdded(track_info)
-            })
-
-            setHandler('recentAlbum', function(album_info)
-            {
-                root.recentAlbum(album_info)
-            })
-
-            setHandler('recentArtist', function(artist_info)
-            {
-                root.recentArtist(artist_info)
-            })
-
-            setHandler('recentPlaylist', function(playlist_info)
-            {
-                root.recentPlaylist(playlist_info)
-            })
-
-            setHandler('recentMix', function(mix_info)
-            {
-                root.recentMix(mix_info)
-            })
-
-            setHandler('recentTrack', function(track_info)
-            {
-                root.recentTrack(track_info)
-            })
-
-            setHandler('foryouAlbum', function(album_info)
-            {
-                root.foryouAlbum(album_info)
-            })
-
-            setHandler('foryouArtist', function(artist_info)
-            {
-                root.foryouArtist(artist_info)
-            })
-
-            setHandler('foryouPlaylist', function(playlist_info)
-            {
-                root.foryouPlaylist(playlist_info)
-            })
-
-            setHandler('foryouMix', function(mix_info)
-            {
-                root.foryouMix(mix_info)
-            })
-
-            setHandler('customMix', function(mix_info, mixType)
-            {
-                root.customMix(mix_info, mixType)
-            })
-
-            setHandler('topArtist', function(artist_info)
-            {
-                if (settings.debugLevel >= 3) {
-                    console.log("TIDAL: topArtist data:", artist_info)
-                } else if (settings.debugLevel >= 2) {
-                    console.log("TIDAL: topArtist received:", artist_info ? "data" : "no data")
-                }
-                root.topArtist(artist_info)
-            })
-
-            // Favorites status updates - handled here since FavoritesManager
-            // no longer runs its own Python instance - Claude Generated
-            setHandler('updateFavorite', function(id, status) {
-                favManager.addFavoriteInfo(id, status)
-                favManager.updateFavorite(id, status)
-            })
+            root.registerHandlers(pythonItem)
 
             // Import Python module with detailed error handling
             if (applicationWindow.settings.debugLevel >= 1) {

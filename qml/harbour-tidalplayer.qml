@@ -66,6 +66,7 @@ ApplicationWindow
         property bool artworkEffects: true   // rounded corners, shadows, reflections
         property bool blurBackdrops: true    // blurred artwork behind headers/player
         property bool homeCoverFlow: false   // homescreen shelves as a cover flow
+        property bool useRestBackend: false  // Python-free REST backend (qml/rest); needs a restart
         property var emailHistory: [] // List of previously used email addresses
         
         // Email history management functions
@@ -448,6 +449,12 @@ ApplicationWindow
     ConfigurationValue {
         id: homeCoverFlowConfig
         key : "/homeCoverFlow"
+        defaultValue: false
+    }
+
+    ConfigurationValue {
+        id: useRestBackendConfig
+        key : "/useRestBackend"
         defaultValue: false
     }
 
@@ -1145,6 +1152,7 @@ ApplicationWindow
             artworkEffectsConfig.value = applicationWindow.settings.artworkEffects
             blurBackdropsConfig.value = applicationWindow.settings.blurBackdrops
             homeCoverFlowConfig.value = applicationWindow.settings.homeCoverFlow
+            useRestBackendConfig.value = applicationWindow.settings.useRestBackend
             try {
                 homescreenSectionOrderConfig.value = JSON.stringify(applicationWindow.settings.homescreenSectionOrder || [])
             } catch (e) {
@@ -1221,6 +1229,7 @@ ApplicationWindow
         applicationWindow.settings.artworkEffects = artworkEffectsConfig.value
         applicationWindow.settings.blurBackdrops = blurBackdropsConfig.value
         applicationWindow.settings.homeCoverFlow = homeCoverFlowConfig.value
+        applicationWindow.settings.useRestBackend = useRestBackendConfig.value
 
         try {
             // Only assign when the stored order really differs. Handing the
