@@ -1,12 +1,18 @@
 # Tidal Player for Sailfish OS
 
-A native Tidal music streaming client for Sailfish OS, built with QML/Qt and Python using the tidalapi v0.7.1 (https://tidalapi.netlify.app/).
+A native Tidal music streaming client for Sailfish OS, built with QML/Qt. Since 0.4.0 it talks to
+Tidal directly from JavaScript (`qml/rest`); no Python and no PyOtherSide are needed any more.
 
-### TIDAL API Usage
-As v0.7.1 is not fully compatible with TIDAL anymore, line 114 of tidalapi/user.py is removed during the packaging process.
+### TIDAL API usage and credits
+TIDAL publishes no documentation for the API this app uses. The endpoints, the device-code login,
+the token renewal and the public OAuth client credentials come from the community library
+[python-tidal / `tidalapi`](https://github.com/tamland/python-tidal) by Thomas Amland and
+contributors (LGPL-3.0), which earlier versions of this app used as their backend. The REST client
+was written against its source and checked against the live API; it contains no copied code.
+TIDAL may change or withdraw any of these endpoints at any time.
 
 ### Development History
-This project development is driven by Claude 3.5 Sonnet AI. The icon is created by Midjourney.
+This project's development is driven by Claude AI. The current icon (bars forming a play triangle on a blurred reflection) was designed with Claude; earlier versions used a Midjourney icon.
 
 ## ✨ Features
 
@@ -65,44 +71,29 @@ This project development is driven by Claude 3.5 Sonnet AI. The icon is created 
 
 ## Requirements
 
-Include https://openrepos.net/user/7598/repository and https://openrepos.net/user/2414/repository as repository:
+Sailfish OS 5.0 or newer (tested on 5.2). Runtime packages, all from the Jolla repository:
+`sailfishsilica-qt5`, `libsailfishapp-launcher`, `amber-mpris`, `nemo-qml-plugin-notifications-qt5`.
+A TIDAL subscription is needed.
 
-or look for
-Python3-request
-and
-Python3-future
+## 📦 Installation
 
-in storeman and add the corresponding repos.
+### Harpoon (recommended)
+Add `https://github.com/conradhuebler/harbour-tidalplayer` in
+[Harpoon](https://github.com/JuhaniLehtimaeki/Harpoon). It installs and updates the RPM of the latest
+[release](../../releases).
 
-and 
+### Releases
+Every tag such as `0.4.0` builds the package in GitHub Actions and publishes
+`harbour-tidalplayer-<version>-1.noarch.rpm` as a [release](../../releases). The package is `noarch`:
+there is nothing to compile, so one file runs on every device architecture.
 
-- Python 3.x
-- Qt/QML
-- PyOtherSide
-- Tidal API credentials
+### Building it yourself
+```bash
+scripts/build-rpm.sh          # needs only rpmbuild (Manjaro/Arch: rpm-tools); no Sailfish SDK
+```
+The result is `rpm-out/noarch/harbour-tidalplayer-<version>-1.noarch.rpm`.
 
-## 📦 Getting Test Builds
-
-### Automatic RPM Builds
-This project automatically builds RPM packages for all Sailfish OS architectures:
-
-**For Testing Latest Features:**
-- 🔄 **Master Branch Builds** - Every push to master triggers automatic builds
-- 🧪 **Pull Request Builds** - Every PR gets tested with automatic builds
-- 📥 **Download Location** - Go to [Actions](../../actions), click on latest build, download artifacts
-
-**For Stable Releases:**
-- 🚀 **Tagged Releases** - Official releases with changelog in [Releases](../../releases)
-- 📋 **Release Notes** - Complete changelog and installation instructions
-
-### Supported Architectures
-- **aarch64** - Modern ARM64 devices (Xperia 10 II/III/IV, etc.)
-- **armv7hl** - Older ARM32 devices (Jolla Phone, Xperia X, etc.)  
-- **i486** - x86 emulator and Intel-based devices
-
-### Installation
-1. Download the appropriate RPM for your device architecture
-2. Transfer to your Sailfish OS device
-3. Install via Settings → System → Software Updates → Manual Installation
-4. Or use `pkcon install-local harbour-tidalplayer-*.rpm` from terminal
-
+### Installing an RPM by hand
+1. Copy the RPM to the device.
+2. Install it from Settings → System → Software Updates → Manual Installation,
+   or run `devel-su pkcon install-local harbour-tidalplayer-*.rpm` in a terminal.
