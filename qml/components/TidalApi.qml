@@ -458,9 +458,11 @@ Item {
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                     console.log("Received tracks batch:", tracks_array.length, "tracks")
                 tidalApi.foundTracksBatch(tracks_array)
+            })
 
-                // ROOT CAUSE FIX: Complete the search request when first results arrive
-                completeSearchRequest("foundTracksBatch", tracks_array)
+            // Python always sends this at the end of genericSearch (also on empty results/errors)
+            setHandler('searchFinished', function() {
+                completeSearchRequest("searchFinished", null)
             })
 
             setHandler('foundArtistsBatch', function(artists_array) {
@@ -1008,6 +1010,11 @@ Item {
 
         // Clear previous results immediately for instant feedback
         searchResults({tracks: [], albums: [], artists: [], playlists: []})
+
+        // A search must always hit the backend: no result cache, no dedup against a stale request
+        var sig = generateRequestSignature("tidal.Tidaler.genericSearch", [text])
+        delete requestCache[sig]
+        delete activeRequests[sig]
 
         return queueRequest("tidal.Tidaler.genericSearch", [text], function(result) {
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)

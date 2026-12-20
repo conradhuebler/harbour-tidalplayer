@@ -412,7 +412,7 @@ class Tidal:
             print(f"Error handling track: {e}")
             return None
 
-    def handle_artist(self, artist):
+    def handle_artist(self, artist, fetch_bio=True):
         if artist is None:
             print(f"Artist is None.")
             return None        
@@ -427,6 +427,8 @@ class Tidal:
         except AttributeError as e:
             print(f"Error handling artist: {e}")
             return None
+        if not fetch_bio:
+            return artisti
         try:
             bio = str(artist.get_bio())
         except HTTPError as e:
@@ -597,7 +599,7 @@ class Tidal:
             # Batch process artists
             if "artists" in result:
                 for artist in result["artists"]:
-                    if artist_info := self.handle_artist(artist):
+                    if artist_info := self.handle_artist(artist, fetch_bio=False):
                         search_results["artists"].append(artist_info)
                         # Database errors should not stop search processing
                         if not self.send_object("cacheArtist", artist_info):
@@ -671,6 +673,8 @@ class Tidal:
             return None
         finally:
             pyotherside.send('loadingFinished')
+            # Always close the QML-side request, also for empty results and errors
+            pyotherside.send('searchFinished')
 
     def getMixInfo(self, id):
         try:
