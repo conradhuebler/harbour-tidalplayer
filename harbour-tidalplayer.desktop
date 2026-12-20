@@ -11,9 +11,12 @@ Name=Tidal Player
 # a different app name in German locale (de).
 Name[de]=Tidal Player
 [X-Sailjail]
-Permissions=Internet;Audio
-OrganizationName=harbour-tidalplayer
+# Sandbox profile. OrganizationName has to be a reverse domain name (the old
+# value "harbour-tidalplayer" was not). Audio already covers MPRIS
+# (org.mpris.MediaPlayer2.*), Notifications is for the system banners.
+OrganizationName=io.github.conradhuebler
 ApplicationName=TidalPlayer
+Permissions=Internet;Audio;Notifications
 
 [X-HarbourBackup]
 BackupPathList=.local/share/harbour-tidalplayer:.config/harbour-tidalplayer
