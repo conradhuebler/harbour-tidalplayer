@@ -4,7 +4,7 @@ Guidance for Claude Code (claude.ai/code) when working in this repository.
 
 ## Project Overview
 
-Native Tidal Music Player for Sailfish OS. QML/Qt UI, Python backend via PyOtherSide.
+Native Tidal Music Player for Sailfish OS. QML/Qt UI; the Tidal client is plain JavaScript (`qml/rest`), no Python.
 
 ## Very General Instructions for AI Coding
 
@@ -22,16 +22,18 @@ Native Tidal Music Player for Sailfish OS. QML/Qt UI, Python backend via PyOther
 ## Build
 
 ```bash
-qmake && make
-rpmbuild --define "_topdir $(pwd)/rpm" -ba rpm/harbour-tidalplayer.spec
+scripts/build-rpm.sh               # noarch RPM without the SDK (needs rpmbuild, Manjaro: rpm-tools)
+rpmbuild --define "_topdir $(pwd)/rpm" -ba rpm/harbour-tidalplayer.spec   # SDK / CI route
 ```
 
-Submodules: `git submodule update --init --recursive` (only `mpegdash`, `ratelimit`, `pyaes` are submodules; other `external/*` packages are committed directly). Runtime dependencies are declared in `rpm/harbour-tidalplayer.yaml` and mirrored in the `.spec`.
+Nothing is compiled and there are no submodules. Runtime dependencies are declared in `rpm/harbour-tidalplayer.yaml` and mirrored in the `.spec`.
 
 ## Architecture
 
-- `qml/tidal.py` — Python backend, Tidal API client (uses `external/tidalapi`)
-- `qml/components/TidalApi.qml` — PyOtherSide bridge, signal handlers
+- `qml/rest/TidalRest.js` — Tidal REST client (plain ES5: Qt 5.6 on Sailfish has no ES6), one injectable HTTP function; endpoints and login follow python-tidal (LGPL-3.0, https://github.com/tamland/python-tidal) — credit it in docs
+- `qml/rest/TidalBackendRest.qml` — wraps the client as signals + slots; Hi-Res is handed out as a `data:` DASH URL (GStreamer playbin3)
+- `qml/rest/RestPython.qml` — `call()` / `setHandler()` surface the call sites were written for (they predate the Python removal, hence `pythonTidal`)
+- `qml/components/TidalApi.qml` — bridge to the backend, signal handlers, request queue
 - `qml/components/MediaHandler.qml` + `DualAudioManager.qml` — playback, MPRIS, optional crossfade/preload
 - `qml/components/PlaylistManager.qml` + `PlaylistStorage.qml` — queue and persistence
 - `qml/components/TidalCache.qml` — track/album/artist metadata cache (LocalStorage)
@@ -82,7 +84,7 @@ write has dropped the binding.
   lower bound as well: `pageStack` may not be sized yet at startup.
 - `qml/harbour-tidalplayer.qml` — application window, global state, Nemo.Notifications, settings glue
 
-Communication: Python emits PyOtherSide signals → QML handlers re-emit Qt signals.
+Communication: the backend emits QML signals → `registerHandlers()` in `TidalApi.qml` re-emits them as the signals the pages use. QML cannot declare signals starting with an upper-case letter, so e.g. Python's `AlbumofArtist` is `albumofArtist`; `RestPython.setHandler` accepts both spellings.
 
 ## QML Conventions
 
@@ -117,7 +119,6 @@ Communication: Python emits PyOtherSide signals → QML handlers re-emit Qt sign
 
 ## Important Files
 
-- `harbour-tidalplayer.pro` — qmake build config, `INSTALLS` rules for vendored Python packages
+- `harbour-tidalplayer.pro` — qmake build config (`sailfishapp_qml`, nothing is compiled)
 - `rpm/harbour-tidalplayer.{spec,yaml}` — package metadata; keep `Requires` in sync between both
 - `qml/harbour-tidalplayer.qml` — main window and global state
-- `qml/tidal.py` — Python API client

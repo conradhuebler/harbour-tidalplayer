@@ -20,10 +20,6 @@ jobs:
       with:
         submodules: false
 
-    - name: Initialize submodules  
-      run: |
-        git submodule update --init --recursive external/mpegdash external/ratelimit || echo "Some submodules failed (expected for mixed dependency approach)"
-
     - name: Prepare
       run: mkdir output
 
