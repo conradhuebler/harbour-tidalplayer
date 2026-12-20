@@ -216,16 +216,11 @@ Item {
                 console.log("Personal: Login successful - selective phase loading")
             }
 
-            // If we auto-resume a track, hold homescreen API calls back so the
-            // single Python worker can finish MediaHandler's stream-URL lookup
-            // first. Otherwise Phase 1's session.home() blocks the queue and
-            // audio starts late / stutters. - Claude Generated
-            var resuming = applicationWindow.settings.resume_playback
-                        && applicationWindow.settings.last_track_id !== ""
-            var base = resuming ? 2500 : 0
-            phaseOneTimer.interval   = base
-            phaseTwoTimer.interval   = base + 1000
-            phaseThreeTimer.interval = base + 2000
+            // The requests are asynchronous (no single worker to keep free), so
+            // the sections load at once instead of one after the other. - Claude Generated
+            phaseOneTimer.interval   = 0
+            phaseTwoTimer.interval   = 0
+            phaseThreeTimer.interval = 0
             phaseOneTimer.start()
             phaseTwoTimer.start()
             phaseThreeTimer.start()

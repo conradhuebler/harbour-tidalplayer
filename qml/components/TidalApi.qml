@@ -105,7 +105,11 @@ Item {
     property bool artists: true
     
     // PERFORMANCE: Async-First API properties
-    property bool loading: false
+    // Busy state: every backend operation that reports loadingStarted/loadingFinished
+    // counts. A plain boolean flickered, because the first loadingFinished of many
+    // overlapping requests switched the spinner off while the others still ran.
+    property int loadCount: 0
+    property bool loading: loadCount > 0
     property bool criticalError: false  // Flag for critical backend errors that prevent login
     property bool backendInitialized: false  // Flag for successful backend initialization
     property var pendingRequests: ({})  // Track pending requests by ID
@@ -139,6 +143,14 @@ Item {
     property bool loginTrue: false
     
     // PERFORMANCE: Request processing timer
+    // A loadingStarted whose loadingFinished never comes (failed request) must not
+    // keep the spinner on forever. - Claude Generated
+    Timer {
+        id: loadWatchdog
+        interval: 30000
+        onTriggered: root.loadCount = 0
+    }
+
     Timer {
         id: requestProcessingTimer
         interval: 10  // 10ms between requests to prevent blocking
@@ -151,16 +163,21 @@ Item {
                     console.log("Processing async request:", request.method)
                 pythonTidal.call(request.method, request.params)
 
-                // Continue processing if more requests
+                // Only a search reports its end (searchFinished). The info getters
+                // answer through the cache signals, so they are done once sent;
+                // leaving them pending blocked the queue and the dedup map for good.
+                if (request.method !== "tidal.Tidaler.genericSearch")
+                    completeRequest(request.id, undefined)
+
+                // Continue processing if more requests, otherwise be idle: a
+                // later queueRequest() has to be able to start the timer again.
                 if (requestQueue.length > 0) {
                     start()
+                } else {
+                    processingQueue = false
                 }
             } else {
-                // Reset processing state when queue is empty
                 processingQueue = false
-                if (Object.keys(pendingRequests).length === 0) {
-                    loading = false
-                }
             }
         }
     }
@@ -544,12 +561,13 @@ Item {
 
             // Response Loading started
             py.setHandler('loadingStarted', function() {
-                root.loading = true
+                root.loadCount++
+                loadWatchdog.restart()
             })
 
             // Response Loading finished
             py.setHandler('loadingFinished', function() {
-                root.loading = false
+                if (root.loadCount > 0) root.loadCount--
             })
 
             py.setHandler('apiError', function(error) {
@@ -803,7 +821,6 @@ Item {
         }
 
         processingQueue = true
-        loading = true
 
         // Start the dedicated request processing timer
         requestProcessingTimer.start()
@@ -838,8 +855,6 @@ Item {
 
             // Check if all requests completed AND queue is empty
             if (remainingRequests === 0) {
-                loading = false
-
                 // CRITICAL: Reset processingQueue if no more work to do
                 if (queueEmpty) {
                     processingQueue = false
@@ -908,7 +923,7 @@ Item {
 
         // Reset processing flags/counters
         processingQueue = false
-        loading = false
+        loadCount = 0
         requestCounter = 0
 
         // Also run existing cache cleanup for safety
@@ -1186,7 +1201,6 @@ Item {
         // FALLBACK: If no pending requests found, force reset processing state
         if (completedRequests.length === 0 && processingQueue) {
             processingQueue = false
-            loading = false
         }
     }
 }

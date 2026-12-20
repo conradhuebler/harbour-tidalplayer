@@ -494,14 +494,24 @@ Client.prototype.album = function(id, cb) {
 Client.prototype.playlist = function(id, cb) {
     this.get("playlists/" + id, {}, function(err, j) { cb(err, err ? null : playlistInfo(j)); });
 };
+// Basic data first, the biography is a second request (see artistBio).
+Client.prototype.artistBasic = function(id, cb) {
+    this.get("artists/" + id, {}, function(err, j) { cb(err, err ? null : artistInfo(j, "")); });
+};
+Client.prototype.artistBio = function(id, cb) {
+    this.get("artists/" + id + "/bio", {}, function(err, b) { cb(err || !b ? "" : String(b.text || "")); });
+};
+// Both requests run in parallel.
 Client.prototype.artist = function(id, cb) {
-    var self = this;
-    this.get("artists/" + id, {}, function(err, j) {
-        if (err) { cb(err); return; }
-        self.get("artists/" + id + "/bio", {}, function(e2, b) {
-            cb(null, artistInfo(j, e2 || !b ? "" : String(b.text || "")));
-        });
-    });
+    var r = { info: null, err: null, bio: "", n: 0 };
+    function fin() {
+        if (++r.n < 2) return;
+        if (r.err) { cb(r.err); return; }
+        r.info.bio = r.bio;
+        cb(null, r.info);
+    }
+    this.artistBasic(id, function(e, i) { r.err = e; r.info = i; fin(); });
+    this.artistBio(id, function(b) { r.bio = b; fin(); });
 };
 
 Client.prototype.albumTracks = function(id, cb) {

@@ -256,8 +256,18 @@ QtObject {
     function getAlbumInfo(id) {
         client.album(id, function(err, info) { if (err) _error(err); else if (info) root.cacheAlbum(info) })
     }
+    // The artist page needs the basics at once; the biography follows as a
+    // second cacheArtist with the same data plus `bio`.
     function getArtistInfo(id) {
-        client.artist(id, function(err, info) { if (err) _error(err); else if (info) root.cacheArtist(info) })
+        client.artistBasic(id, function(err, info) {
+            if (err) { _error(err); return }
+            root.cacheArtist(info)
+            client.artistBio(id, function(bio) {
+                if (!bio) return
+                info.bio = bio
+                root.cacheArtist(info)
+            })
+        })
     }
     function getPlaylistInfo(id) {
         client.playlist(id, function(err, info) { if (err) _error(err); else if (info) root.cachePlaylist(info) })
