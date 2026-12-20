@@ -12,7 +12,7 @@ License: LICENSE
 Sources:
 - '%{name}-%{version}.tar.bz2'
 Description: |
-  A native Tidal Player for Sailfish OS written in python
+  A native Tidal Player for Sailfish OS
 Configure: none
 # The qtc5 builder inserts macros to allow QtCreator to have fine
 # control over qmake/make execution
@@ -25,7 +25,6 @@ PkgConfigBR:
   - Qt5Core
   - Qt5Qml
   - Qt5Quick
-  - python3
 
 # Build dependencies without a pkgconfig setup can be listed here
 # PkgBR:
@@ -37,12 +36,7 @@ BuildArch: noarch
 # Runtime dependencies which are not automatically detected
 Requires:
   - sailfishsilica-qt5 >= 0.10.9
-  - pyotherside-qml-plugin-python3-qt5
   - libsailfishapp-launcher
-  - python3-requests
-  - python-dateutil
-  - python3-six
-  - python3-devel
   - amber-mpris
   - nemo-qml-plugin-notifications-qt5
 

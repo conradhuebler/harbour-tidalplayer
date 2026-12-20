@@ -2,7 +2,7 @@
 //
 // Stand-in for PyOtherSide's `Python` item: the same call() / setHandler()
 // surface, served by the Python-free REST backend (TidalBackendRest.qml).
-// TidalApi.qml talks to either through `pythonTidal`.
+// TidalApi.qml talks to it through `pythonTidal`.
 //
 //   call("tidal.Tidaler.getAlbumTracks", [id])  ->  backend.getAlbumTracks(id)
 //   setHandler("cacheTrack", fn)                ->  backend.cacheTrack.connect(fn)

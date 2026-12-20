@@ -12,9 +12,9 @@
 # The name of your application
 TARGET = harbour-tidalplayer
 
-CONFIG += sailfishapp_qml  file_copies
+CONFIG += sailfishapp_qml
 
-# Force noarch build for Python/QML only app
+# Force noarch build for a QML-only app
 QMAKE_RPM_SPEC_BUILDARCH = noarch
 
 SOURCES +=
@@ -26,7 +26,6 @@ OTHER_FILES += harbour-tidalplayer.desktop \
         qml/pages/SecondPage.qml\
         qml/pages/Personal.qml\
         qml/pages/Settings.qml\
-        qml/tidal.py \
         qml/modules/Opal/*.* \
         qml/modules/Opal/*/*.* \
         qml/modules/Opal/*/*/*.* \
@@ -36,44 +35,6 @@ OTHER_FILES += harbour-tidalplayer.desktop \
         rpm/harbour-tidalplayer.changes.run.in\
         rpm/harbour-tidalplayer.spec\
         rpm/harbour-tidalplayer.yaml
-
-COPIES += tidalpython
-COPIES += mpegdash
-COPIES += ratelimit
-COPIES += typing
-COPIES += six
-
-typing.files = external/typing_extensions/src/typing_extensions.py
-typing.path = $$OUT_PWD/python
-
-six.path = $$OUT_PWD/python
-six.files = external/six/six.py
-
-isodate.files = external/isodate/src/isodate/*
-isodate.path  = /usr/share/$${TARGET}/python/isodate
-
-tidalpython.files = $$files(external/tidalapi/*.py)
-tidalpython.path  = $$OUT_PWD/python/tidalapi
-
-mpegdash.files = $$files(external/mpegdash/mpegdash/*.py)
-mpegdash.path  = $$OUT_PWD/python/mpegdash
-
-ratelimit.files = $$files(external/ratelimit/ratelimit/*.py)
-ratelimit.path  = $$OUT_PWD/python/ratelimit
-
-dateutil.path = /usr/share/$${TARGET}/python/dateutil
-dateutil.files = external/dateutil/dateutil/*
-
-future.path = /usr/share/$${TARGET}/python/python-future
-future.files = external/python-future/src/*
-
-aes.path = /usr/share/$${TARGET}/python/pyaes
-aes.files = $$files(external/pyaes/pyaes/*.py)
-
-INSTALLS += isodate
-INSTALLS += future
-INSTALLS += aes
-INSTALLS += dateutil
 
 include(libs/opal-cached-defines.pri)
 

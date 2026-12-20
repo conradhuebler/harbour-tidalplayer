@@ -22,23 +22,17 @@ URL:        https://github.com/sailfishos
 Source0:    %{name}-%{version}.tar.bz2
 Source100:  harbour-tidalplayer.yaml
 Requires:   sailfishsilica-qt5 >= 0.10.9
-Requires:   pyotherside-qml-plugin-python3-qt5
 Requires:   libsailfishapp-launcher
-Requires:   python3-requests
-Requires:   python-dateutil
-Requires:   python3-six
-Requires:   python3-devel
 Requires:   amber-mpris
 Requires:   nemo-qml-plugin-notifications-qt5
 BuildRequires:  pkgconfig(sailfishapp) >= 1.0.2
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5Qml)
 BuildRequires:  pkgconfig(Qt5Quick)
-BuildRequires:  pkgconfig(python3)
 BuildRequires:  desktop-file-utils
 
 %description
-A native Tidal Player for Sailfish OS written in python
+A native Tidal Player for Sailfish OS
 
 
 %prep
@@ -65,34 +59,6 @@ rm -rf %{buildroot}
 %qmake5_install
 
 # >> install post
-
-mkdir -p %{buildroot}%{_datadir}/%{name}/python
-cp -r python/tidalapi  %{buildroot}%{_datadir}/%{name}/python/
-
-# Copy python modules that were built by COPIES
-if [ -d python/mpegdash ]; then
-cp -r python/mpegdash  %{buildroot}%{_datadir}/%{name}/python/mpegdash
-fi
-if [ -d python/ratelimit ]; then
-cp -r python/ratelimit  %{buildroot}%{_datadir}/%{name}/python/ratelimit
-fi
-if [ -f python/typing_extensions.py ]; then
-cp -r python/typing_extensions.py  %{buildroot}%{_datadir}/%{name}/python/typing_extensions.py
-fi
-if [ -f python/six.py ]; then
-cp -r python/six.py  %{buildroot}%{_datadir}/%{name}/python/six.py
-fi
-if [ -d python/dateutil ]; then
-cp -r python/dateutil  %{buildroot}%{_datadir}/%{name}/python/dateutil
-fi
-
-# Install setup.py packages using INSTALLS
-# python-future, isodate, and six are handled by INSTALLS in .pro file
-
-# Clean up any unwanted directories from INSTALLS
-rm -rf %{buildroot}/%{_datadir}/%{name}/share
-rm -rf %{buildroot}/%{_datadir}/%{name}/bin
-
 
 # << install post
 

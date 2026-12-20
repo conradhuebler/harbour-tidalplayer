@@ -1,7 +1,5 @@
 import QtQuick 2.0
-import io.thp.pyotherside 1.5
 import "../rest"
-import org.nemomobile.configuration 1.0
 
 Item {
     id: root
@@ -181,37 +179,22 @@ Item {
     property int playlist_duration: 0
     property int playlist_track_id: 0
 
-    // Python-free backend (qml/rest) instead of PyOtherSide. The value comes
-    // straight from the configuration: applicationWindow.settings is filled
-    // later than the children below complete. It is frozen at first use, so
-    // switching it in Settings takes effect after a restart. - Claude Generated
-    ConfigurationValue {
-        id: restBackendConfig
-        key: "/useRestBackend"
-        defaultValue: false
-    }
-    property var _useRestFrozen: undefined
-    function useRestBackend() {
-        if (_useRestFrozen === undefined)
-            _useRestFrozen = !!restBackendConfig.value
-        return _useRestFrozen
-    }
-    // What every `pythonTidal.call(...)` below talks to.
-    property var pythonTidal: useRestBackend() ? restBridge : pythonItem
+    // The Tidal backend is qml/rest (REST client, no Python). `pythonTidal` keeps
+    // the name the call sites below were written for; it offers call() and
+    // setHandler() like PyOtherSide's Python item did. - Claude Generated
+    property var pythonTidal: restBridge
 
     RestPython {
         id: restBridge
         Component.onCompleted: {
-            if (!root.useRestBackend()) return
             if (applicationWindow.settings.debugLevel >= 1)
-                console.log("TIDAL: using the REST backend (no Python)")
+                console.log("TIDAL: REST backend ready")
             root.registerHandlers(restBridge)
             root.backendInitialized = true
         }
     }
 
-    // Connects the backend signals to the QML signal surface. `py` is the
-    // PyOtherSide Python item or the REST bridge: both offer setHandler().
+    // Connects the backend signals to the QML signal surface (`py` is the bridge).
     function registerHandlers(py) {
             // Login Handler
             py.setHandler('get_url', function(newvalue) {
@@ -652,180 +635,6 @@ Item {
                 favManager.addFavoriteInfo(id, status)
                 favManager.updateFavorite(id, status)
             })
-
-    }
-
-    Python {
-        id: pythonItem
-
-        onError: {
-            // Handle PyOtherSide errors and show them in UI
-            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                console.log("PyOtherSide Error:", traceback)
-            
-            // Convert traceback to string for parsing
-            var errorStr = String(traceback || "")
-            
-            // Parse common error types and show user-friendly messages
-            // Only show critical errors that require user action
-            if (errorStr.indexOf("Not a callable: tidal.Tidaler.login") !== -1) {
-                applicationWindow.showErrorNotification(
-                    qsTr("Session Error"), 
-                    qsTr("Please restart the app and log in again")
-                )
-            } else if (errorStr.indexOf("HTTPError: 401") !== -1) {
-                applicationWindow.showErrorNotification(
-                    qsTr("Authentication Error"), 
-                    qsTr("Please log in again")
-                )
-                // Trigger logout
-                authManager.clearTokens()
-            } else if (errorStr.indexOf("HTTPError: 403") !== -1) {
-                applicationWindow.showErrorNotification(
-                    qsTr("Access Denied"), 
-                    qsTr("This content is not available in your region or subscription")
-                )
-            } else if (errorStr.indexOf("requests.exceptions.ConnectionError") !== -1) {
-                applicationWindow.showErrorNotification(
-                    qsTr("Connection Error"), 
-                    qsTr("Unable to connect to Tidal. Check your internet connection.")
-                )
-            } else if (errorStr.indexOf("ImportError") !== -1 || errorStr.indexOf("cannot import name") !== -1) {
-                // Python import errors - Critical for app functionality
-                criticalError = true  // Mark as critical error
-                
-                var importError = ""
-                var errorMessage = ""
-                
-                if (errorStr.indexOf("cannot import name 'NoReturn' from 'typing_extensions'") !== -1) {
-                    importError = qsTr("Missing Python dependency: typing_extensions with NoReturn support")
-                    errorMessage = importError + "\n\n" + 
-                                  qsTr("This is a known issue with outdated typing_extensions.\n") +
-                                  qsTr("Click 'Download Fix' to install the required version.\n") +
-                                  qsTr("After download, install with: pkcon install-local [filename]")
-                } else if (errorStr.indexOf("tidalapi") !== -1) {
-                    importError = qsTr("Failed to import Tidal API module")
-                    errorMessage = importError + "\n" + qsTr("App cannot function without this dependency.\nPlease reinstall the app or check Python installation.")
-                } else {
-                    importError = qsTr("Python import error detected")
-                    errorMessage = importError + "\n" + qsTr("App cannot function without this dependency.\nPlease reinstall the app or check Python installation.")
-                }
-                
-                // Use custom long-duration notification for critical errors
-                showCriticalError(qsTr("Critical Dependency Error"), errorMessage)
-            } else if (errorStr.indexOf("ModuleNotFoundError") !== -1) {
-                // Missing Python modules - also critical
-                criticalError = true
-                
-                var moduleName = "unknown"
-                var moduleMatch = errorStr.match(/ModuleNotFoundError: No module named '([^']+)'/)
-                if (moduleMatch && moduleMatch[1]) {
-                    moduleName = moduleMatch[1]
-                }
-                
-                showCriticalError(
-                    qsTr("Missing Python Module"), 
-                    qsTr("Python module '%1' is missing.\nApp cannot function without required dependencies.\nPlease reinstall the app.").arg(moduleName)
-                )
-            } else if (errorStr.indexOf("Cannot import module") !== -1) {
-                // PyOtherSide specific import errors - also critical
-                criticalError = true
-                
-                var moduleInfo = ""
-                var moduleMatch = errorStr.match(/Cannot import module: ([^\s]+)/)
-                if (moduleMatch && moduleMatch[1]) {
-                    moduleInfo = " (" + moduleMatch[1] + ")"
-                }
-                
-                showCriticalError(
-                    qsTr("Python Backend Failed"), 
-                    qsTr("Failed to import Python module%1.\nApp cannot function without working backend.\nCheck app installation and dependencies.").arg(moduleInfo)
-                )
-            } else if (errorStr.indexOf("HTTPError: 400 Client Error") !== -1) {
-                // 400 errors can be temporary during session setup, so be less intrusive
-                if (applicationWindow.settings.debugLevel >= 2) {
-                    console.log("DEBUG: 400 API Error detected, but may be temporary during session setup")
-                }
-                // Only show if it's NOT during the critical session initialization period
-                if (!sessionReinitTimer.running && loginTrue) {
-                    applicationWindow.showErrorNotification(
-                        qsTr("API Error"), 
-                        qsTr("Tidal API request failed. This may be temporary - try again later.")
-                    )
-                }
-            } else if (errorStr.indexOf("PYTHON: ✗ Failed to import") !== -1) {
-                // Custom Python import failure messages from tidal.py - also critical
-                criticalError = true
-                
-                var failureMatch = errorStr.match(/PYTHON: ✗ Failed to import ([^\s]+)/)
-                var moduleName = failureMatch && failureMatch[1] ? failureMatch[1] : "module"
-                
-                showCriticalError(
-                    qsTr("Python Import Failed"), 
-                    qsTr("Failed to import %1 module.\nApp cannot function without working Python backend.\nCheck dependencies and app installation.").arg(moduleName)
-                )
-            } else {
-                // Generic errors - show critical ones even during session setup
-                var isCritical = errorStr.indexOf("Traceback") !== -1 || 
-                               errorStr.indexOf("Exception") !== -1 ||
-                               errorStr.indexOf("Error:") !== -1
-                
-                if (isCritical) {
-                    // Extract a more readable error message
-                    var shortError = errorStr.split('\n').slice(-2, -1)[0] || errorStr.substring(0, 100)
-                    
-                    applicationWindow.showWarningNotification(
-                        qsTr("Python Error"), 
-                        qsTr("Backend error occurred") + (shortError ? ":\n" + shortError : "")
-                    )
-                } else if (applicationWindow.settings.debugLevel >= 2 && !sessionReinitTimer.running) {
-                    console.log("DEBUG: Generic PyOtherSide error - may be harmless during session setup")
-                }
-            }
-        }
-
-        Component.onCompleted: {
-            if (root.useRestBackend()) return   // REST backend: no Python, see restBridge
-            // DEBUG: TidalAPI initialization
-            if (applicationWindow.settings.debugLevel >= 1) {
-                console.log("TIDAL: Starting Python backend initialization...")
-                console.log("TIDAL: Adding import path:", Qt.resolvedUrl('../'))
-            }
-
-            addImportPath(Qt.resolvedUrl('../'))
-            
-            // DEBUG: Module loading with error handling
-            if (applicationWindow.settings.debugLevel >= 2) {
-                console.log("TIDAL: Attempting to import tidal.py and dependencies...")
-            }
-
-            root.registerHandlers(pythonItem)
-
-            // Import Python module with detailed error handling
-            if (applicationWindow.settings.debugLevel >= 1) {
-                console.log("TIDAL: Importing tidal.py module...")
-                console.log("TIDAL: Debug level synchronization:", applicationWindow.settings.debugLevel)
-            }
-            
-            // Only attempt to import if no critical errors detected
-            if (!criticalError) {
-                importModule('tidal', function() {
-                    // Backend successfully initialized
-                    backendInitialized = true
-
-                    if (applicationWindow.settings.debugLevel >= 1) {
-                        console.log("TIDAL: ✓ Python module 'tidal' imported successfully")
-                        console.log("TIDAL: Python backend is ready for API calls")
-                        console.log("TIDAL: Python debug output should now be filtered by QML debug level")
-                    }
-                })
-            } else {
-                if (applicationWindow.settings.debugLevel >= 1) {
-                    console.log("TIDAL: ✗ Skipping module import due to critical backend error")
-                }
-            }
-        }
-
 
     }
 

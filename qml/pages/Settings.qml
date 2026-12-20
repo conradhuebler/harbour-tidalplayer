@@ -45,12 +45,6 @@ Page {
         defaultValue: false
     }
 
-    ConfigurationValue {
-        id: useRestBackendConfig
-        key: "/useRestBackend"
-        defaultValue: false
-    }
-
     // Auto-refresh timer for status display - Claude Generated
     Timer {
         id: statusUpdateTimer
@@ -411,17 +405,6 @@ Page {
                 onClicked: {
                     applicationWindow.settings.homeCoverFlow = homeCoverFlow.checked
                     homeCoverFlowConfig.value = homeCoverFlow.checked
-                }
-            }
-
-            TextSwitch {
-                id: useRestBackend
-                text: qsTr("Python-free backend")
-                description: qsTr("Talk to Tidal directly instead of through Python. Takes effect after a restart of the app")
-                checked: applicationWindow.settings.useRestBackend
-                onClicked: {
-                    applicationWindow.settings.useRestBackend = useRestBackend.checked
-                    useRestBackendConfig.value = useRestBackend.checked
                 }
             }
 
