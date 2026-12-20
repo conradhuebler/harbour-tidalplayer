@@ -41,19 +41,6 @@ function b64decode(s) {
     }
     return out;
 }
-function b64encode(str) {
-    var bytes = unescape(encodeURIComponent(str));       // UTF-8 as a binary string
-    var out = "", i, a, b, c;
-    for (i = 0; i < bytes.length; i += 3) {
-        a = bytes.charCodeAt(i);
-        b = i + 1 < bytes.length ? bytes.charCodeAt(i + 1) : NaN;
-        c = i + 2 < bytes.length ? bytes.charCodeAt(i + 2) : NaN;
-        out += B64.charAt(a >> 2) + B64.charAt(((a & 3) << 4) | (isNaN(b) ? 0 : b >> 4))
-            + (isNaN(b) ? "=" : B64.charAt(((b & 15) << 2) | (isNaN(c) ? 0 : c >> 6)))
-            + (isNaN(c) ? "=" : B64.charAt(c & 63));
-    }
-    return out;
-}
 // python-tidal config.py stores the public client credentials double-encoded.
 var CLIENT_ID = b64decode(b64decode("WmxneVNuaGtiVzUw") + b64decode("V2xkTE1HbDRWQT09"));
 var CLIENT_SECRET = b64decode(b64decode("TVU1dU9VRm1SRUZxZUhKblNrWktZa3RPVjB4bFFY")
@@ -259,6 +246,10 @@ function Client(opts) {
     // `data:` URL (GStreamer's playbin3/dashdemux2 reads it, checked on Sailfish
     // OS 5.2); otherwise Hi-Res falls back to LOSSLESS.
     this.dashAsDataUrl = false;
+    // Called when a refresh token is rejected during an ordinary request: the
+    // session is gone and the user has to log in again.
+    this.onSessionLost = opts.onSessionLost || function() {};
+    this._deviceGen = 0;             // newest device-login run; older runs stop
     this._refreshing = null;
 }
 
@@ -283,6 +274,11 @@ function mkErr(status, json, text) {
         msg = "network error";
     }
     return { status: status, message: msg, body: json || text };
+}
+
+// The server refused the credentials (as opposed to: no network, 5xx, 429).
+function isRejected(err) {
+    return !!err && (err.status === 400 || err.status === 401 || err.status === 403);
 }
 
 // method, path relative to base; opts: {params, form, base}
@@ -311,14 +307,23 @@ Client.prototype.request = function(method, path, opts, cb, _retried) {
         body = formEncode(opts.form);
     }
     this.http(method, url, headers, body, function(status, json, text, hdr) {
-        if (status >= 200 && status < 300) { cb(null, json, status, hdr || {}); return; }
+        if (status >= 200 && status < 300) {
+            // a GET without a readable body would crash every caller below
+            if (method === "GET" && json === null) { cb(mkErr(status, null, "empty or unreadable response")); return; }
+            cb(null, json, status, hdr || {});
+            return;
+        }
         // 401 usually means an expired token; "Asset is not ready for playback" is a
         // per-track refusal that a new token does not fix.
         var assetRefusal = json && /asset|playback/i.test(String(json.userMessage || ""));
         var expired = status === 401 && self.refreshToken && !_retried && !assetRefusal;
         if (expired) {
             self.refresh(function(err) {
-                if (err) { cb(mkErr(status, json, text)); return; }
+                if (err) {
+                    if (isRejected(err)) self.onSessionLost();
+                    cb(mkErr(status, json, text));
+                    return;
+                }
                 self.request(method, path, opts, cb, true);
             });
             return;
@@ -422,22 +427,25 @@ Client.prototype.loginWithToken = function(tokenType, access, refresh, expiry, c
 // user approved it (tokens are in the client then) or the code expired.
 Client.prototype.deviceLogin = function(onUrl, done) {
     var self = this;
+    var gen = ++this._deviceGen;     // a newer run (or clearSession) stops this one
     this.http("POST", AUTH + "device_authorization", { "Content-Type": "application/x-www-form-urlencoded" },
         formEncode({ client_id: CLIENT_ID, scope: SCOPE }), function(status, json, text) {
+            if (gen !== self._deviceGen) return;
             if (status !== 200 || !json) { done(mkErr(status, json, text)); return; }
             onUrl(String(json.verificationUriComplete));
             var interval = (json.interval || 2) * 1000;
             var deadline = Date.now() + (json.expiresIn || 300) * 1000;
-            self._pollDevice(json.deviceCode, interval, deadline, done);
+            self._pollDevice(json.deviceCode, interval, deadline, done, gen);
         });
 };
 
-Client.prototype._pollDevice = function(deviceCode, interval, deadline, done) {
+Client.prototype._pollDevice = function(deviceCode, interval, deadline, done, gen) {
     var self = this;
     this.http("POST", AUTH + "token", { "Content-Type": "application/x-www-form-urlencoded" },
         formEncode({ client_id: CLIENT_ID, client_secret: CLIENT_SECRET, device_code: deviceCode,
                      grant_type: "urn:ietf:params:oauth:grant-type:device_code", scope: SCOPE }),
         function(status, json, text) {
+            if (gen !== self._deviceGen) return;
             if (status === 200 && json && json.access_token) {
                 self._storeToken(json);
                 self.request("GET", "sessions", { noDefaults: true }, function(err, s) {
@@ -453,7 +461,7 @@ Client.prototype._pollDevice = function(deviceCode, interval, deadline, done) {
                 done({ status: status, message: "login link expired", body: json });
                 return;
             }
-            self._pollTimer(function() { self._pollDevice(deviceCode, interval, deadline, done); }, interval);
+            self._pollTimer(function() { self._pollDevice(deviceCode, interval, deadline, done, gen); }, interval);
         });
 };
 
@@ -573,7 +581,8 @@ Client.prototype.trackStream = function(id, cb) {
             if (bts && bts.urls && bts.urls.length) { cb(null, { url: bts.urls[0] }); return; }
             plain("LOSSLESS");
         } else {
-            cb(null, { url: "data:application/dash+xml;base64," + b64encode(m), hiRes: true });
+            // the server already sends the manifest base64 encoded: pass it on unchanged
+            cb(null, { url: "data:application/dash+xml;base64," + String(j.manifest).replace(/\s+/g, ""), hiRes: true });
         }
     });
 };

@@ -109,6 +109,10 @@ QtObject {
         var c = new Rest.Client({
             onToken: function(access, refresh, expiry) {
                 root.oauth_refresh(access, refresh, expiry)
+            },
+            // refresh token rejected during an ordinary request; login() reports its own failures
+            onSessionLost: function() {
+                if (!root._inLogin) root.oauth_login_failed()
             }
         })
         c._pollTimer = function(fn, ms) {
@@ -132,17 +136,55 @@ QtObject {
         client.topTracks = topTracks
     }
 
+    // --- login -------------------------------------------------------------------
+    // The server rejecting the credentials logs the user out (oauth_login_failed:
+    // the caller clears the tokens). No network or a server error does not: the
+    // tokens stay and the login is retried.
+    property bool _inLogin: false
+    property var _retryArgs: null
+    property int _retryCount: 0
+
+    property Timer _loginRetryTimer: Timer {
+        interval: 15000
+        repeat: false
+        onTriggered: {
+            var a = root._retryArgs
+            if (a) root.login(a[0], a[1], a[2], a[3])
+        }
+    }
+
+    function _loginDone(err, args) {
+        _inLogin = false
+        if (!err) {
+            _retryArgs = null
+            _retryCount = 0
+            root.oauth_login_success()
+            return
+        }
+        root.printConsole("Login failed: " + _message(err))
+        if (Rest.isRejected(err)) {
+            _retryArgs = null
+            root.oauth_login_failed()
+            return
+        }
+        if (++_retryCount > 20) {            // about five minutes; keep the tokens anyway
+            _retryArgs = null
+            root.error({ message: "Tidal is not reachable" })
+            return
+        }
+        _retryArgs = args
+        root.error({ message: "No connection to Tidal, trying again" })
+        _loginRetryTimer.restart()
+    }
+
     function login(tokenType, accessToken, refreshToken, expiryTime) {
         if (accessToken === tokenType) { root.oauth_login_failed(); return }
+        var args = [tokenType, accessToken, refreshToken, expiryTime]
+        _inLogin = true
         function resume() {
             client.loginWithToken(client.tokenType, client.accessToken,
                                   client.refreshToken, String(client.expiry), function(err) {
-                if (err) {
-                    root.printConsole("Login failed: " + _message(err))
-                    root.oauth_login_failed()
-                } else {
-                    root.oauth_login_success()
-                }
+                _loginDone(err, args)
             })
         }
         if (accessToken === refreshToken) {
@@ -150,20 +192,13 @@ QtObject {
             client.refreshToken = refreshToken
             client.tokenType = tokenType || "Bearer"
             client.refresh(function(err) {
-                if (err) {
-                    root.printConsole("Token refresh failed: " + _message(err))
-                    root.oauth_login_failed()
-                } else resume()
+                if (err) _loginDone(err, args)
+                else resume()
             })
             return
         }
         client.loginWithToken(tokenType, accessToken, refreshToken, expiryTime, function(err) {
-            if (err) {
-                root.printConsole("Login failed: " + _message(err))
-                root.oauth_login_failed()
-            } else {
-                root.oauth_login_success()
-            }
+            _loginDone(err, args)
         })
     }
 
@@ -178,6 +213,7 @@ QtObject {
     }
 
     function request_oauth() {
+        root.loadingStarted()
         client.deviceLogin(function(url) { root.get_url(url) }, function(err) {
             if (err) {
                 root.printConsole("OAuth failed: " + _message(err))
@@ -193,6 +229,9 @@ QtObject {
     function validateSession() { client.checkLogin(function() {}) }
 
     function clearSession() {
+        _loginRetryTimer.stop()
+        _retryArgs = null
+        client._deviceGen++            // stops a device login that is still polling
         client.accessToken = ""
         client.refreshToken = ""
         client.expiry = 0
@@ -394,9 +433,11 @@ QtObject {
     function setPlaylistFavInfo(id, status) { _setFav("playlist", id, status) }
 
     // ---- home feeds -----------------------------------------------------------------------
+    // The popular playlists page. The first module of the home feed is the user's
+    // "Shortcuts", not what this section is meant to show.
     function getForYouPage() {
         _busy(function(done) {
-            client.homeItems(function(err, entries) {
+            client.pageItems("pages/POPULAR_PLAYLISTS/view-all", {}, function(err, entries) {
                 if (err) root.apiError(_message(err))
                 else for (var i = 0; i < entries.length; i++) _dispatch("foryou", entries[i])
                 done()

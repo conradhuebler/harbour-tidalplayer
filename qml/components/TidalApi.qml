@@ -539,6 +539,15 @@ Item {
                     return
                 }
                 
+                // With overlapping requests a late reply for a track that was
+                // skipped meanwhile must not replace the current one.
+                if (root.latestRequestedTrackId !== "" && trackId
+                        && trackId.toString() !== root.latestRequestedTrackId) {
+                    if (applicationWindow.settings.debugLevel >= 1)
+                        console.log("TidalApi: Ignoring stale playback reply for track", trackId)
+                    return
+                }
+
                 // Normal playback handling
                 if (applicationWindow.settings.debugLevel >= 1) {
                     console.log("TidalApi: Processing normal playback for track", trackId, "timestamp:", Date.now())
@@ -557,6 +566,20 @@ Item {
             // PlaylistManager so this layer only carries the wire format.
             py.setHandler('playlist_load', function(payload) {
                 playlistManager.applyLoad(payload)
+            })
+
+            // Backend errors (unavailable track, no connection, ...). Shown as a
+            // short Notice, at most one every ten seconds, so a burst of failures
+            // does not turn into spam. - Claude Generated
+            py.setHandler('error', function(info) {
+                var msg = info && info.message ? String(info.message) : ""
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("TIDAL: error:", msg)
+                var now = Date.now()
+                if (msg !== "" && now - root.lastErrorShownMs > 10000) {
+                    root.lastErrorShownMs = now
+                    applicationWindow.showInfoNotification(qsTr("Tidal"), msg)
+                }
             })
 
             // Response Loading started
@@ -1004,6 +1027,7 @@ Item {
             console.log("TidalApi: Calling Python backend for track URL:", id)
         }
         
+        root.latestRequestedTrackId = String(id)
         pythonTidal.call("tidal.Tidaler.getTrackUrl", [id], function(name) {
             if (applicationWindow.settings.debugLevel >= 2) {
                 console.log("TidalApi: Python callback received for track", id, "result type:", typeof name)
@@ -1045,6 +1069,8 @@ Item {
     
     // Claude Generated: Track request tracking
     property string pendingPreloadId: ""
+    property string latestRequestedTrackId: ""   // newest track asked to play; older replies are dropped
+    property double lastErrorShownMs: 0
     property string pendingCrossfadeId: ""
 
     // Async info fetches via the request queue: never block the UI thread and
