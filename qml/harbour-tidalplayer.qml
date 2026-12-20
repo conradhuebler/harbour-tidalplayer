@@ -724,8 +724,15 @@ ApplicationWindow
         }
     }
 
-    // Sailfish-native status notification shown as the small black banner
-    // at the top of the screen and queued in the events view.
+    // Two levels of feedback. Routine status (logged in/out, welcome) is a
+    // Notice: the short black bar at the bottom that disappears by itself and
+    // leaves nothing behind. Errors and warnings stay a Notification: the
+    // system banner at the top, also queued in the events view. - Claude Generated
+    Notice {
+        id: appNotice
+        duration: Notice.Long
+    }
+
     Notification {
         id: appNotification
         appName: "Tidal Player"
@@ -738,6 +745,12 @@ ApplicationWindow
         appNotification.summary = title
         appNotification.body = message || ""
         appNotification.publish()
+    }
+
+    // The bar has room for one line: the message says more than the title.
+    function showNotice(title, message) {
+        appNotice.text = message || title
+        appNotice.show()
     }
 
     function showErrorNotification(title, message) {
@@ -755,13 +768,13 @@ ApplicationWindow
     function showSuccessNotification(title, message) {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log("SUCCESS:", title, "-", message)
-        publishNotification("x-nemo.transfer.complete", title, message)
+        showNotice(title, message)
     }
 
     function showInfoNotification(title, message) {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log("INFO:", title, "-", message)
-        publishNotification("x-nemo.general.info", title, message)
+        showNotice(title, message)
     }
 
     // Persistent critical error dialog - Claude Generated
