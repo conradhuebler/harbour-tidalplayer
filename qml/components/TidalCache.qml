@@ -159,6 +159,7 @@ id: root
             console.log("CACHE: Processing", writesToProcess.length, "database writes in batch")
         }
         
+        var batchStart = Date.now()
         db.transaction(function(tx) {
             for (var i = 0; i < writesToProcess.length; i++) {
                 var write = writesToProcess[i]
@@ -184,6 +185,9 @@ id: root
                 }
             }
         })
+        if (settings.debugLevel >= 2) {
+            console.log("CACHE: batch of", writesToProcess.length, "writes took", Date.now() - batchStart, "ms, still queued:", pendingWrites.length)
+        }
         
         batchWriteInProgress = false
         

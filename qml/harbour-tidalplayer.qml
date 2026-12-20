@@ -1215,6 +1215,22 @@ ApplicationWindow
         }
     }
 
+    // Startup timing for real launcher starts, where no console is attached:
+    // milestones as "name=ms" in the configuration (dconf read /startupTimings),
+    // only at debug level 2. - Claude Generated
+    property double appStartMs: Date.now()
+    ConfigurationValue {
+        id: startupTimingsConfig
+        key: "/startupTimings"
+        defaultValue: ""
+    }
+    function milestone(name) {
+        if (!settings || settings.debugLevel < 2) return
+        var cur = String(startupTimingsConfig.value || "")
+        if (name !== "window" && cur.indexOf(" " + name + "=") >= 0) return
+        startupTimingsConfig.value = (name === "window" ? "" : cur) + " " + name + "=" + (Date.now() - appStartMs)
+    }
+
     Component.onCompleted:
     {
         // CRITICAL settings - load immediately
@@ -1277,6 +1293,7 @@ ApplicationWindow
         var debugLevelNames = ["None", "Normal", "Informative", "Verbose/Spawn"]
         var levelName = debugLevelNames[debugLevel] || ("Custom:" + debugLevel)
         console.log("STARTUP: Tidal Player initialized with debug level", debugLevel, "(" + levelName + ")")
+        milestone("window")
         if (debugLevel >= 1) {
             console.log("STARTUP: Track preloading:", applicationWindow.settings.enableTrackPreloading ? "enabled" : "disabled")
             console.log("STARTUP: Crossfade mode:", applicationWindow.settings.crossfadeMode, "time:", applicationWindow.settings.crossfadeTimeMs + "ms")

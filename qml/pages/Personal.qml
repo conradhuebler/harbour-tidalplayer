@@ -53,6 +53,9 @@ Item {
     // populate themselves from the persistent cache. - Claude Generated
     function loadSectionItems(cacheKey, list) {
         if (!db || !list) return
+        applicationWindow.milestone("firstSection")
+        var loadStart = Date.now()
+        var loadedRows = 0
         try {
             db.readTransaction(function(tx) {
                 var rs = tx.executeSql(
@@ -61,11 +64,14 @@ Item {
                 for (var j = 0; j < rs.rows.length; j++) {
                     var row = rs.rows.item(j)
                     applyCachedItem(list, row.type, JSON.parse(row.data))
+                    loadedRows++
                 }
             })
         } catch (error) {
             console.error("Personal: Error loading cached data for", cacheKey, ":", error)
         }
+        if (applicationWindow.settings.debugLevel >= 2)
+            console.log("Personal: section", cacheKey, "from cache:", loadedRows, "items in", Date.now() - loadStart, "ms")
     }
 
     // Trigger the Tidal API call that backs a given section. Called by the
@@ -112,6 +118,7 @@ Item {
 
     function flushCache() {
         if (!db) return
+        var flushStart = Date.now()
 
         var sectionIds = Object.keys(pendingCacheWrites)
         if (sectionIds.length === 0) return
@@ -144,6 +151,8 @@ Item {
         } catch (error) {
             console.error("Personal: Error flushing cache:", error)
         }
+        if (applicationWindow.settings.debugLevel >= 2)
+            console.log("Personal: flushed", sectionIds.length, "sections to the cache in", Date.now() - flushStart, "ms")
         pendingCacheWrites = ({})
     }
 
@@ -279,6 +288,7 @@ Item {
     }
 
     Component.onCompleted: {
+        applicationWindow.milestone("personal")
         if (applicationWindow.settings.debugLevel >= 1) {
             console.log("Personal: Component completed - loading cache")
         }

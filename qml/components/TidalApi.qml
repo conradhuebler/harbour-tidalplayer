@@ -567,6 +567,7 @@ Item {
 
             // Response Loading finished
             py.setHandler('loadingFinished', function() {
+                applicationWindow.milestone("firstLoaded")
                 if (root.loadCount > 0) root.loadCount--
             })
 
@@ -668,6 +669,7 @@ Item {
 
     onLoginSuccess: {
         loginTrue = true
+        applicationWindow.milestone("login")
         
         // Add current email to history
         if (applicationWindow.settings.mail && applicationWindow.settings.mail !== "") {
