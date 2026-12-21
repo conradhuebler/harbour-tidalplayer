@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 
 HomeSection {
     id: section
-    title: qsTr("Top Albums")
+    title: qsTr("Favorite albums")
     cacheKey: "topalbum"
     filterPlaceholder: qsTr("Filter albums")
 

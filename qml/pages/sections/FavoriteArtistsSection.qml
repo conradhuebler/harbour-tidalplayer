@@ -5,7 +5,7 @@ import Sailfish.Silica 1.0
 HomeSection {
     id: section
     // SectionID "favArtists" → onTopArtist (the user's most-played).
-    title: qsTr("Top Artists")
+    title: qsTr("Most played artists")
     cacheKey: "favArtists"
     filterPlaceholder: qsTr("Filter artists")
 

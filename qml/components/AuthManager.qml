@@ -152,9 +152,9 @@ Item {
         
         // Show logout notification
         if (reason === "manual logout") {
-            applicationWindow.showSuccessNotification(qsTr("Logged Out"), qsTr("Successfully logged out. Session cleared."))
+            applicationWindow.showSuccessNotification(qsTr("Logged out"), qsTr("You have been logged out."))
         } else if (reason === "token expired") {
-            applicationWindow.showWarningNotification(qsTr("Session Expired"), qsTr("Your session has expired. Please log in again."))
+            applicationWindow.showWarningNotification(qsTr("Session expired"), qsTr("Your session has expired. Please log in again."))
         }
         
         // Clear QML settings (but keep email for easy re-login)
@@ -162,11 +162,6 @@ Item {
         applicationWindow.settings.access_token = ""
         applicationWindow.settings.refresh_token = ""
         applicationWindow.settings.expiry_time = 0
-        
-        // Keep email address for debugging/development convenience
-        if (applicationWindow.settings.debugLevel >= 1) {
-            console.log("AUTH: Keeping email address for easier re-login:", applicationWindow.settings.mail)
-        }
         
         // Clear loginTrue flag
         tidalApi.loginTrue = false
@@ -176,16 +171,19 @@ Item {
             if (mediaController) {
                 mediaController.stop()
                 mediaController.setSource("")  // Clear source
+                // Drop MPRIS / track metadata of the previous user. - Claude Generated
+                if (typeof mediaController.clearTrackInfo === "function")
+                    mediaController.clearTrackInfo()
                 if (applicationWindow.settings.debugLevel >= 2) {
                     console.log("AUTH: Media playback stopped and source cleared")
                 }
             }
             
-            // Clear playlist
+            // Clear queue
             if (playlistManager) {
                 playlistManager.clearPlayList()
                 if (applicationWindow.settings.debugLevel >= 2) {
-                    console.log("AUTH: Playlist cleared")
+                    console.log("AUTH: Queue cleared")
                 }
             }
         } catch (e) {
@@ -199,20 +197,23 @@ Item {
         applicationWindow.settings.last_track_id = ""
         applicationWindow.settings.last_track_position = 0.0
         
-        // Clear cache (user-specific data)
-        if (cacheManager && cacheManager.clearAllCache) {
-            try {
-                cacheManager.clearAllCache()
-                if (applicationWindow.settings.debugLevel >= 2) {
+        // Clear cache (user-specific data): track/album/... metadata, the
+        // home-screen section cache and the favorite states. - Claude Generated
+        try {
+            if (cacheManager && typeof cacheManager.clearCache === "function") {
+                cacheManager.clearCache()
+                if (applicationWindow.settings.debugLevel >= 2)
                     console.log("AUTH: Cache cleared")
-                }
-            } catch (e) {
-                if (applicationWindow.settings.debugLevel >= 1) {
-                    console.log("AUTH: Warning - could not clear cache:", e)
-                }
             }
+            if (applicationWindow.personalPage && typeof applicationWindow.personalPage.clearCache === "function")
+                applicationWindow.personalPage.clearCache()
+            if (typeof favManager !== "undefined" && favManager)
+                favManager.favoritesCache = ({})
+        } catch (e) {
+            if (applicationWindow.settings.debugLevel >= 1)
+                console.log("AUTH: Warning - could not clear cache:", e)
         }
-        
+
         // Notify Python backend to clear session
         if (tidalApi && tidalApi.pythonTidal) {
             try {

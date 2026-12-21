@@ -22,11 +22,60 @@ SilicaListView {
     property var _allItems: [] // to store all items (unfiltered) for later filtering
 
 
+    // Logout: empty the shelf. - Claude Generated
+    function clearItems() {
+        _allItems = []
+        model.clear()
+    }
+
+    // A playlist the user deleted disappears from the shelf at once.
+    function removePlaylistItem(id) {
+        var kept = []
+        for (var i = 0; i < _allItems.length; ++i) {
+            if (!(_allItems[i].type === typePlaylist && _allItems[i].playlistid === id))
+                kept.push(_allItems[i])
+        }
+        if (kept.length === _allItems.length) return
+        _allItems = kept
+        applyFilter()
+    }
+
+    Connections {
+        target: tidalApi
+        onPlaylistDeleted: removePlaylistItem(playlistId)
+    }
+
+    // The extra display fields (subtitle, artistname) stay in _allItems and are
+    // looked up per delegate; as ListModel roles they crashed the home-screen
+    // cover flow (PathView) on the phone ("pure virtual method called").
+    // - Claude Generated
+    function modelRow(item) {
+        var row = {}
+        for (var k in item) {
+            if (k !== "subtitle" && k !== "artistname") row[k] = item[k]
+        }
+        return row
+    }
+
+    function extraOf(type, trackid, albumid, playlistid, artistid, mixid) {
+        for (var i = 0; i < _allItems.length; ++i) {
+            var it = _allItems[i]
+            if (it.type !== type) continue
+            if ((type === typeTrack && it.trackid === trackid)
+                    || (type === typeAlbum && it.albumid === albumid)
+                    || (type === typePlaylist && it.playlistid === playlistid)
+                    || (type === typeArtist && it.artistid === artistid)
+                    || (type === typeMix && it.mixid === mixid))
+                return it
+        }
+        return ({})
+    }
+
     // --- Helper to reset and filter the model ---
     function resetModelFromAllItems() {
         model.clear()
         for (var i = 0; i < _allItems.length; ++i) {
-            model.append(_allItems[i])
+            model.append(modelRow(_allItems[i]))
         }
     }
 
@@ -35,7 +84,7 @@ SilicaListView {
         if (!filterText || filterText.trim() === "") {
             // No filter: restore all items
             for (var i = 0; i < _allItems.length; ++i) {
-                model.append(_allItems[i])
+                model.append(modelRow(_allItems[i]))
             }
         } else {
             var f = filterText.toLowerCase()
@@ -44,7 +93,7 @@ SilicaListView {
                 // Filter by title or name
                 if ((item.title && item.title.toLowerCase().indexOf(f) !== -1) ||
                     (item.name && item.name.toLowerCase().indexOf(f) !== -1)) {
-                    model.append(item)
+                    model.append(modelRow(item))
                 }
             }
         }
@@ -62,8 +111,8 @@ SilicaListView {
         if (containsItem(item)) {
             return
         }
-        model.append(item)
-        _allItems.push(item)
+        _allItems.push(item)   // before the append: the delegate looks it up
+        model.append(modelRow(item))
     }
 
     function containsItem(item) {
@@ -101,8 +150,13 @@ SilicaListView {
             "trackid": track_info.trackid,
             "playlistid" : "",
             "artistid": "",
-            "albumid": -1,  
-            "mixid": "",         
+            "albumid": track_info.albumid ? track_info.albumid : -1,
+            "mixid": "",
+            "subtitle": track_info.artist
+                        ? (track_info.album ? qsTr("%1 · %2").arg(track_info.artist).arg(track_info.album)
+                                            : track_info.artist)
+                        : "",
+            "artistname": track_info.artist ? track_info.artist : "",
             "type" : typeTrack
         }
         addItem(item)
@@ -120,9 +174,11 @@ SilicaListView {
             "image": album_info.image,
             "albumid": album_info.albumid,
             "playlistid" : "",
-            "artistid": "",
+            "artistid": album_info.artistid ? album_info.artistid : "",
             "trackid" : "",
             "mixid": "",
+            "subtitle": album_info.artist ? album_info.artist : "",
+            "artistname": "",
             "type" : typeAlbum
         }
         addItem(item)
@@ -144,6 +200,8 @@ SilicaListView {
             "albumid": -1,
             "trackid" : "",
             "mixid" : "",
+            "subtitle": qsTr("Artist"),
+            "artistname": "",
             "type" : typeArtist
         }
         addItem(item)  
@@ -169,6 +227,8 @@ SilicaListView {
             "artistid":"",
             "trackid" : "",
             "mixid": "",
+            "subtitle": qsTr("Playlist"),
+            "artistname": "",
             "type" : typePlaylist
         }
         addItem(item)  
@@ -191,6 +251,8 @@ SilicaListView {
             "albumid":-1,
             "playlistid":"",
             "trackid" : "",
+            "subtitle": qsTr("Mix"),
+            "artistname": "",
             "type" : typeMix
         }
         addItem(item)      
@@ -232,12 +294,9 @@ SilicaListView {
                 })
                 break
             case typeTrack:
-                // For tracks, we could show album page
-                if (item.albumid) {
-                    pageStack.push(Qt.resolvedUrl("../AlbumPage.qml"), {
-                        "albumId": item.albumid
-                    })
-                }
+                // A tap on a track plays it, exactly like a row in TrackList;
+                // the album stays reachable through the context menu.
+                if (item.trackid) playlistManager.playTrack(item.trackid)
                 break
         }
     }
@@ -271,6 +330,7 @@ SilicaListView {
 
     delegate: ListItem {
     id: delegateItem  // ID hinzugefügt für Referenzierung
+    property var extra: root.extraOf(model.type, model.trackid, model.albumid, model.playlistid, model.artistid, model.mixid)
     width: Theme.itemSizeLarge * 2
     height: root.height
     contentHeight: height
@@ -314,6 +374,16 @@ SilicaListView {
                             horizontalAlignment: Text.AlignHCenter
                             visible: !delegateItem.menuOpen
                         }
+
+                        Label {
+                            width: parent.width
+                            text: delegateItem.extra.subtitle ? delegateItem.extra.subtitle : ""
+                            color: Theme.secondaryColor
+                            font.pixelSize: Theme.fontSizeExtraSmall
+                            truncationMode: TruncationMode.Elide
+                            horizontalAlignment: Text.AlignHCenter
+                            visible: !delegateItem.menuOpen && text !== ""
+                        }
                     }
                 }
 
@@ -324,46 +394,63 @@ SilicaListView {
                         opacity: 1
                         backgroundColor: Theme.rgba(Theme.secondaryHighlightColor, 1.0)
                         
-                        // Advanced Play Menu Items - four-verb UX
                         MenuItem {
-                            text: qsTr("Replace Playlist & Play")
-                            onClicked: executeAdvancedPlay("replace")
-                        }
-
-                        MenuItem {
-                            text: qsTr("Play Now")
+                            text: qsTr("Play now")
                             onClicked: executeAdvancedPlay("playnow")
                         }
 
                         MenuItem {
-                            text: qsTr("Play Next")
+                            text: qsTr("Play next")
                             onClicked: executeAdvancedPlay("playnext")
                         }
 
                         MenuItem {
-                            text: qsTr("Add to Playlist")
+                            text: qsTr("Add to queue")
                             onClicked: executeAdvancedPlay("append")
                         }
 
                         MenuItem {
-                            text: "─────────────"
-                            enabled: false
+                            text: qsTr("Replace queue and play")
+                            onClicked: executeAdvancedPlay("replace")
                         }
-                        
+
                         MenuItem {
-                            text: {
-                                switch(model.type) {
-                                    case typeTrack: return qsTr("View Album")
-                                    case typeAlbum: return qsTr("View Album")
-                                    case typeArtist: return qsTr("View Artist")
-                                    case typePlaylist: return qsTr("View Playlist")
-                                    case typeMix: return qsTr("View Mix")
-                                    default: return qsTr("View Details")
-                                }
-                            }
+                            text: qsTr("Add to playlist…")
+                            visible: model.type === typeTrack
+                            onClicked: pageStack.push(Qt.resolvedUrl("../../dialogs/AddToPlaylistPage.qml"),
+                                                      { trackIds: [String(model.trackid)], trackTitle: model.title })
+                        }
+
+                        MenuItem {
+                            text: qsTr("Lyrics")
+                            visible: model.type === typeTrack
+                            onClicked: pageStack.push(Qt.resolvedUrl("../LyricsPage.qml"),
+                                                      { trackId: String(model.trackid), titleText: model.title,
+                                                        artistText: delegateItem.extra.artistname ? delegateItem.extra.artistname : "" })
+                        }
+
+                        MenuItem {
+                            text: qsTr("Album")
+                            visible: (model.type === typeTrack || model.type === typeAlbum)
+                                     && model.albumid !== undefined && model.albumid > 0
+                            onClicked: pageStack.push(Qt.resolvedUrl("../AlbumPage.qml"),
+                                                      { "albumId": model.albumid })
+                        }
+
+                        MenuItem {
+                            text: qsTr("Artist")
+                            visible: (model.type === typeTrack || model.type === typeAlbum)
+                                     && model.artistid !== undefined && model.artistid !== ""
+                            onClicked: pageStack.push(Qt.resolvedUrl("../ArtistPage.qml"),
+                                                      { "artistId": model.artistid })
+                        }
+
+                        MenuItem {
+                            text: model.type === typePlaylist ? qsTr("Playlist") : qsTr("Mix")
+                            visible: model.type === typePlaylist || model.type === typeMix
                             onClicked: openDetailPage()
                         }
-                        
+
                         // Helper functions for the menu
                         function executeAdvancedPlay(action) {
                             var contentInfo = getContentInfo()

@@ -7,7 +7,7 @@ HomeSection {
     // SectionID "topartist" → onFavArtists (the user's hearted favorites).
     // The historical filename keeps matching the SectionID; the human title
     // reflects what the data actually is.
-    title: qsTr("Favorite Artists")
+    title: qsTr("Favorite artists")
     cacheKey: "topartist"
     filterPlaceholder: qsTr("Filter artists")
     filterDebounceMs: 600

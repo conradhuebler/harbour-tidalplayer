@@ -99,6 +99,26 @@ Item {
         else if (type === "track") list.addTrack(data)
     }
 
+    // A deleted playlist must not come back from the persistent cache at the next start,
+    // a new one should appear in the shelf. - Claude Generated
+    function forgetCachedPlaylist(id) {
+        if (!db) return
+        try {
+            db.transaction(function(tx) {
+                tx.executeSql("DELETE FROM personal_cache WHERE type='playlist' AND data LIKE ?",
+                              ['%"playlistid":"' + id + '"%'])
+            })
+        } catch (error) {
+            console.error("Personal: Error forgetting playlist", id, error)
+        }
+    }
+
+    Connections {
+        target: tidalApi
+        onPlaylistDeleted: forgetCachedPlaylist(playlistId)
+        onPlaylistCreated: tidalApi.getPersonalPlaylists()
+    }
+
     // Pending writes buffer for debounced disk writes
     property var pendingCacheWrites: ({})
 
@@ -116,6 +136,14 @@ Item {
         cacheFlushTimer.restart()
     }
 
+    // Last flush per section. Items of one refresh cycle can reach us in more
+    // than one flush; flushes close together belong to the same cycle and are
+    // merged, the first flush of a new cycle replaces the stored rows (the old
+    // code appended forever and kept the tail). - Claude Generated
+    property var lastFlushAt: ({})
+    readonly property int cycleGapMs: 20000
+    readonly property int maxCachedRows: 20
+
     function flushCache() {
         if (!db) return
         var flushStart = Date.now()
@@ -127,25 +155,34 @@ Item {
             db.transaction(function(tx) {
                 for (var i = 0; i < sectionIds.length; i++) {
                     var section = sectionIds[i]
-                    var rs = tx.executeSql(
-                        "SELECT type, data FROM personal_cache WHERE section=? ORDER BY position",
-                        [section])
                     var current = []
-                    for (var j = 0; j < rs.rows.length; j++) {
-                        var row = rs.rows.item(j)
-                        current.push({type: row.type, data: JSON.parse(row.data)})
+                    var seen = {}
+                    var sameCycle = lastFlushAt[section] !== undefined
+                                    && (flushStart - lastFlushAt[section]) < cycleGapMs
+                    if (sameCycle) {
+                        var rs = tx.executeSql(
+                            "SELECT type, data FROM personal_cache WHERE section=? ORDER BY position",
+                            [section])
+                        for (var j = 0; j < rs.rows.length; j++) {
+                            var row = rs.rows.item(j)
+                            seen[row.type + ":" + row.data] = true
+                            current.push({type: row.type, data: JSON.parse(row.data)})
+                        }
                     }
                     var pending = pendingCacheWrites[section]
-                    for (var k = 0; k < pending.length; k++) {
+                    for (var k = 0; k < pending.length && current.length < maxCachedRows; k++) {
+                        var key = pending[k].type + ":" + JSON.stringify(pending[k].data)
+                        if (seen[key]) continue
+                        seen[key] = true
                         current.push(pending[k])
                     }
-                    while (current.length > 20) current.shift()
                     tx.executeSql("DELETE FROM personal_cache WHERE section=?", [section])
                     for (var m = 0; m < current.length; m++) {
                         tx.executeSql(
                             "INSERT INTO personal_cache (section, position, type, data) VALUES (?, ?, ?, ?)",
                             [section, m, current[m].type, JSON.stringify(current[m].data)])
                     }
+                    lastFlushAt[section] = flushStart
                 }
             })
         } catch (error) {
@@ -154,6 +191,38 @@ Item {
         if (applicationWindow.settings.debugLevel >= 2)
             console.log("Personal: flushed", sectionIds.length, "sections to the cache in", Date.now() - flushStart, "ms")
         pendingCacheWrites = ({})
+    }
+
+    // Emitted by clearCache() so the shelves drop what they still show.
+    signal cacheCleared()
+
+    // Logout / reset: forget every cached home-screen row, in the database and
+    // in the shelves. - Claude Generated
+    function clearCache() {
+        cacheFlushTimer.stop()
+        pendingCacheWrites = ({})
+        lastFlushAt = ({})
+        if (db) {
+            try {
+                db.transaction(function(tx) {
+                    tx.executeSql("DELETE FROM personal_cache")
+                })
+            } catch (error) {
+                console.error("Personal: Error clearing cache:", error)
+            }
+        }
+        cacheCleared()
+    }
+
+    // Ask the backend for every enabled section again (pull-down "Refresh"
+    // and right after a login). - Claude Generated
+    function reloadAll() {
+        phaseOneTimer.interval   = 0
+        phaseTwoTimer.interval   = 0
+        phaseThreeTimer.interval = 0
+        phaseOneTimer.restart()
+        phaseTwoTimer.restart()
+        phaseThreeTimer.restart()
     }
 
     SilicaFlickable {
@@ -167,7 +236,7 @@ Item {
             spacing: Theme.paddingMedium
 
             PageHeader {
-                title: qsTr("Personal Collection")
+                title: qsTr("Home")
             }
 
             // Configurable section order driven by homescreenSectionOrder - Claude Generated
@@ -215,6 +284,14 @@ Item {
         }
 
         VerticalScrollDecorator {}
+
+        ViewPlaceholder {
+            enabled: !tidalApi.loginTrue
+                     && (!applicationWindow.settings.refresh_token
+                         || applicationWindow.settings.refresh_token === "")
+            text: qsTr("Not logged in")
+            hintText: qsTr("Pull down and open Settings to log in to Tidal")
+        }
     }
 
     Connections {
@@ -227,12 +304,7 @@ Item {
 
             // The requests are asynchronous (no single worker to keep free), so
             // the sections load at once instead of one after the other. - Claude Generated
-            phaseOneTimer.interval   = 0
-            phaseTwoTimer.interval   = 0
-            phaseThreeTimer.interval = 0
-            phaseOneTimer.start()
-            phaseTwoTimer.start()
-            phaseThreeTimer.start()
+            personalPage.reloadAll()
         }
     }
 

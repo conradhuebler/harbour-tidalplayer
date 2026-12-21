@@ -1,5 +1,5 @@
 // Claude Generated — the play queue as a cover flow over the blurred artwork
-// of the centred track. Ported from qml-tidalplayer's CoverFlowOverlay.
+// of the centered track. Ported from qml-tidalplayer's CoverFlowOverlay.
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
@@ -95,7 +95,8 @@ Page {
             MenuItem {
                 text: qsTr("Show as list")
                 onClicked: {
-                    pageStack.pop()
+                    // Back to the start page whatever lies between, then its queue tab.
+                    pageStack.pop(applicationWindow.mainPage)
                     applicationWindow.mainPage.showPlaylist()
                 }
             }
@@ -108,7 +109,7 @@ Page {
 
         PageHeader {
             id: header
-            title: qsTr("Play Queue")
+            title: qsTr("Queue")
             description: queueModel.count > 0
                          ? qsTr("%1 of %2").arg(flow.currentIndex + 1).arg(queueModel.count)
                          : ""
@@ -148,7 +149,7 @@ Page {
             font.pixelSize: Theme.fontSizeExtraSmall
             color: Theme.secondaryColor
             visible: queueModel.count > 0
-            text: qsTr("Tap the centred cover to play it")
+            text: qsTr("Tap the centered cover to play it")
         }
 
         ViewPlaceholder {

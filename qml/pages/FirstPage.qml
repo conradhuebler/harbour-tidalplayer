@@ -27,26 +27,8 @@ Page {
 
         // PullDownMenu and PushUpMenu must be declared in SilicaFlickable, SilicaListView or SilicaGridView
         PullDownMenu {
-
-            MenuItem {
-                text: qsTr("Queue as Cover Flow")
-                visible: tidalApi.loginTrue
-                onClicked: pageStack.push(Qt.resolvedUrl("QueueCoverFlowPage.qml"))
-            }
-
-            MenuItem {
-                text: qsTr("Saved Playlists")
-                onClicked: {
-                    if (tidalApi.loginTrue) {
-                        pageStack.push(Qt.resolvedUrl("SavedPlaylistsPage.qml"))
-                    } else {
-                        if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                            console.log("Login required for playlists")
-                        // Redirect to settings instead  
-                        pageStack.push(Qt.resolvedUrl("Settings.qml"))
-                    }
-                }
-            }
+            // Rare entries on top, the ones used most at the bottom, next to
+            // the thumb. - Claude Generated
 
             MenuItem {
                 text: qsTr("Settings")
@@ -54,40 +36,54 @@ Page {
                     // Fold the player down to its strip rather than closing it:
                     // writing `open` drops the binding that ties the panel to
                     // the login state, and it never came back on its own.
+                    // Settings puts the previous state back when it is left.
                     // - Claude Generated
+                    var previous = miniPlayerPanel.playerState
                     miniPlayerPanel.playerState = 0
-                    pageStack.push(Qt.resolvedUrl("Settings.qml"))
+                    pageStack.push(Qt.resolvedUrl("Settings.qml"), { restorePlayerState: previous })
                 }
             }
 
             MenuItem {
-                text: qsTr("Clear Playlist")
+                text: applicationWindow.remainingMinutes > 0
+                      ? qsTr("Sleep timer: %1 left").arg(qsTr("%1 min").arg(applicationWindow.remainingMinutes))
+                      : qsTr("Sleep timer…")
+                onClicked: pageStack.push(Qt.resolvedUrl("../dialogs/SleepTimerDialog.qml"))
+            }
+
+            MenuItem {
+                text: qsTr("Clear queue")
+                visible: tidalApi.loginTrue && playlistManager.size > 0
+                onClicked: Remorse.popupAction(firstPage, qsTr("Clearing queue"), function() {
+                    playlistManager.clearPlayList()
+                })
+            }
+
+            MenuItem {
+                text: qsTr("Queue as cover flow")
+                visible: tidalApi.loginTrue
+                onClicked: pageStack.push(Qt.resolvedUrl("QueueCoverFlowPage.qml"))
+            }
+
+            MenuItem {
+                text: qsTr("Lyrics")
+                visible: tidalApi.loginTrue && playlistManager.size > 0
+                onClicked: pageStack.push(Qt.resolvedUrl("LyricsPage.qml"))
+            }
+
+            MenuItem {
+                text: qsTr("Playlists")
+                // device playlists work without Tidal; the page leaves Tidal out until the login is there
+                onClicked: pageStack.push(Qt.resolvedUrl("PlaylistsPage.qml"))
+            }
+
+            MenuItem {
+                text: qsTr("Refresh")
+                visible: tidalApi.loginTrue && swipeView.currentIndex === 0
                 onClicked: {
-                    if (tidalApi.loginTrue) {
-                        playlistManager.clearPlayList()
-                    } else {
-                        if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                            console.log("Login required for playlist management")
-                        // Redirect to settings instead
-                        pageStack.push(Qt.resolvedUrl("Settings.qml"))
-                    }
+                    if (applicationWindow.personalPage)
+                        applicationWindow.personalPage.reloadAll()
                 }
-            }
-
-            MenuItem {
-                text: qsTr("Sleep Timer")
-                onClicked: {
-                    var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/SleepTimerDialog.qml"))
-                    dialog.accepted.connect(function() {
-                        applicationWindow.startSleepTimer(dialog.selectedMinutes)
-                    })
-                }
-            }
-
-            MenuItem {
-                visible: applicationWindow.remainingMinutes > 0
-                text: qsTr("Cancel Sleep Timer " + applicationWindow.remainingMinutes)
-                onClicked: applicationWindow.cancelSleepTimer()
             }
         }
     //    PushUpMenu {
@@ -106,8 +102,8 @@ Page {
                 right: parent.right
                 top: parent.top
             }
-            iconArray: ["image://theme/icon-m-home", "image://theme/icon-m-search", "image://theme/icon-m-media-playlists"]
-            textArray: [qsTr("Personal Page"), qsTr("Search"), qsTr("Playlist")]
+            iconArray: ["image://theme/icon-m-home", "image://theme/icon-m-search", "image://theme/icon-m-music"]
+            textArray: [qsTr("Home"), qsTr("Search"), qsTr("Queue")]
         }
 
         SlideshowView {

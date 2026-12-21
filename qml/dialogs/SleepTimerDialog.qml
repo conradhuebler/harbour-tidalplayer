@@ -19,16 +19,48 @@ Dialog {
             spacing: Theme.paddingLarge
             
             DialogHeader {
-                title: qsTr("Sleep Timer")
+                title: qsTr("Sleep timer")
                 acceptText: qsTr("Start")
                 cancelText: qsTr("Cancel")
             }
-            
-            SectionHeader {
-                text: qsTr("Quick Presets")
+
+            // Running timer: status and cancel button come first. - Claude Generated
+            Column {
+                width: parent.width
+                spacing: Theme.paddingMedium
+                visible: applicationWindow.remainingMinutes > 0
+
+                Label {
+                    x: Theme.horizontalPageMargin
+                    width: parent.width - 2 * Theme.horizontalPageMargin
+                    wrapMode: Text.WordWrap
+                    color: Theme.highlightColor
+                    text: {
+                        var left = formatDuration(applicationWindow.remainingMinutes)
+                        switch (applicationWindow.timerAction) {
+                        case "stop": return qsTr("Sleep timer: %1 left · will stop playback").arg(left)
+                        case "fade": return qsTr("Sleep timer: %1 left · will fade out and pause").arg(left)
+                        case "close": return qsTr("Sleep timer: %1 left · will close the app").arg(left)
+                        default: return qsTr("Sleep timer: %1 left · will pause playback").arg(left)
+                        }
+                    }
+                }
+
+                Button {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("Cancel timer")
+                    preferredWidth: Theme.buttonWidthMedium
+                    onClicked: {
+                        applicationWindow.cancelSleepTimer()
+                        pageStack.pop()
+                    }
+                }
             }
-            
-            // Quick preset buttons
+
+            SectionHeader {
+                text: qsTr("Quick presets")
+            }
+
             Flow {
                 anchors {
                     left: parent.left
@@ -36,50 +68,24 @@ Dialog {
                     margins: Theme.horizontalPageMargin
                 }
                 spacing: Theme.paddingMedium
-                
+
                 Repeater {
-                    model: [
-                        { minutes: 5, text: "5m", color: Theme.primaryColor },
-                        { minutes: 10, text: "10m", color: Theme.primaryColor },
-                        { minutes: 15, text: "15m", color: Theme.secondaryHighlightColor },
-                        { minutes: 30, text: "30m", color: Theme.secondaryHighlightColor },
-                        { minutes: 45, text: "45m", color: Theme.highlightColor },
-                        { minutes: 60, text: "1h", color: Theme.highlightColor },
-                        { minutes: 90, text: "1.5h", color: Theme.highlightDimmerColor },
-                        { minutes: 120, text: "2h", color: Theme.highlightDimmerColor }
-                    ]
-                    
-                    BackgroundItem {
-                        width: Theme.itemSizeSmall
-                        height: Theme.itemSizeSmall
-                        highlighted: selectedMinutes === modelData.minutes
-                        
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.paddingSmall
-                            color: parent.highlighted ? Theme.highlightBackgroundColor : "transparent"
-                            border.color: modelData.color
-                            border.width: 2
-                            
-                            Label {
-                                anchors.centerIn: parent
-                                text: modelData.text
-                                color: parent.parent.highlighted ? Theme.highlightColor : modelData.color
-                                font.pixelSize: Theme.fontSizeSmall
-                                font.weight: parent.parent.highlighted ? Font.Bold : Font.Normal
-                            }
-                        }
-                        
+                    model: [5, 15, 30, 45, 60, 120]
+
+                    Button {
+                        preferredWidth: Theme.buttonWidthExtraSmall
+                        text: formatDuration(modelData)
+                        color: selectedMinutes === modelData ? Theme.highlightColor : Theme.primaryColor
                         onClicked: {
-                            selectedMinutes = modelData.minutes
+                            selectedMinutes = modelData
                             updateTimeDisplay()
                         }
                     }
                 }
             }
-            
+
             SectionHeader {
-                text: qsTr("Custom Time")
+                text: qsTr("Custom time")
             }
             
             // Custom time picker
@@ -157,81 +163,9 @@ Dialog {
                     }
                 }
             }
-            
-            // Current timer status (if running)
-            Rectangle {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    margins: Theme.horizontalPageMargin
-                }
-                height: statusColumn.height + 2 * Theme.paddingLarge
-                color: Theme.rgba(Theme.highlightBackgroundColor, 0.1)
-                radius: Theme.paddingSmall
-                visible: applicationWindow.remainingMinutes > 0
-                
-                Column {
-                    id: statusColumn
-                    anchors {
-                        left: parent.left
-                        right: parent.right
-                        verticalCenter: parent.verticalCenter
-                        margins: Theme.paddingLarge
-                    }
-                    spacing: Theme.paddingMedium
-                    
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("Timer Active")
-                        font.pixelSize: Theme.fontSizeSmall
-                        color: Theme.secondaryColor
-                    }
-                    
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: formatDuration(applicationWindow.remainingMinutes)
-                        font.pixelSize: Theme.fontSizeExtraLarge
-                        color: Theme.highlightColor
-                        
-                        // Live timer update
-                        Timer {
-                            interval: 60000  // Update every minute
-                            running: applicationWindow.remainingMinutes > 0
-                            repeat: true
-                            onTriggered: parent.text = formatDuration(applicationWindow.remainingMinutes)
-                        }
-                    }
-                    
-                    // Action info
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: {
-                            switch(applicationWindow.timerAction) {
-                                case "pause": return qsTr("Will pause playback")
-                                case "stop": return qsTr("Will stop playback")
-                                case "fade": return qsTr("Will fade out and pause")
-                                case "close": return qsTr("Will close application")
-                                default: return qsTr("Will pause playback")
-                            }
-                        }
-                        font.pixelSize: Theme.fontSizeExtraSmall
-                        color: Theme.secondaryColor
-                    }
-                    
-                    Button {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: qsTr("Cancel Timer")
-                        preferredWidth: Theme.buttonWidthMedium
-                        onClicked: {
-                            applicationWindow.cancelSleepTimer()
-                            pageStack.pop()
-                        }
-                    }
-                }
-            }
         }
     }
-    
+
     // Update time picker when preset is selected
     function updateTimeDisplay() {
         if (selectedMinutes > 0) {

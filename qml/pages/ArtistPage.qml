@@ -11,6 +11,13 @@ Page {
     property bool isHeaderCollapsed: false
     property bool isFav: false
     property bool initialized: false
+    // The request for the artist failed: stop the spinner. - Claude Generated
+    property bool loadFailed: false
+    Timer {
+        id: failTimer
+        interval: 4000
+        onTriggered: if (!initialized) artistPage.loadFailed = true
+    }
     // The UI's height for this orientation, valid from the first frame -
     // pageStack is not sized yet while the page is being built.
     // - Claude Generated
@@ -73,20 +80,16 @@ Page {
         PullDownMenu {
 
         MenuItem {
-            text: qsTr("Share")
+            text: qsTr("Copy link")
+            enabled: artistData !== null
             onClicked: {
                 if (artistData) {
-                    var shareText = qsTr("Check out this artist: %1").arg(artistData.name)
-                    var shareUrl = "https://tidal.com/artist/" + artistData.artistid;
-                    var shareData = {
-                        text: shareText,
-                        url: shareUrl
-                    };
-                    Clipboard.text = shareText + "\n" + shareUrl;
+                    Clipboard.text = "https://tidal.com/artist/" + artistData.artistid
+                    applicationWindow.showInfoNotification("", qsTr("Link copied"))
                 }
             }
         }
-        
+
         }
 
         Column {
@@ -96,7 +99,7 @@ Page {
 
             PageHeader {
                 id: header
-                title: qsTr("Artist Info")
+                title: qsTr("Artist")
             }
 
             Item {
@@ -259,75 +262,32 @@ Page {
             }
 
             SectionHeader {
-                text: qsTr("Popular Tracks")
+                text: qsTr("Popular tracks")
             }
 
-            Row {
+            Flow {
                 id: artistControlBar
-                width: parent.width
-                height: Theme.itemSizeSmall
                 spacing: Theme.paddingMedium
                 anchors {
                     left: parent.left
                     right: parent.right
-                    margins: Theme.paddingMedium
+                    margins: Theme.horizontalPageMargin
                 }
 
-                IconButton {
+                Button {
                     id: playButton
-                    width: Theme.iconSizeMedium
-                    height: Theme.iconSizeMedium
-                    anchors {
-                        verticalCenter: parent.verticalCenter
-                    }
-                    icon.source: "image://theme/icon-m-play"
-                    icon.sourceSize: Qt.size(Theme.iconSizeMedium, Theme.iconSizeMedium)
-                    onClicked: {
-                        playlistManager.replaceWithArtistTopTracks(artistId)
-                    }
+                    text: qsTr("Play top %n tracks", "", topTracks.model.count)
+                    enabled: topTracks.model.count > 0
+                    onClicked: playlistManager.replaceWithArtistTopTracks(artistId)
                 }
 
-                Label {
-                    text: qsTr("Play top ") + topTracks.model.count + " " + qsTr(" tracks")
-                    font.pixelSize: Theme.fontSizeSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                /*Label {
-                    text: "  " + topTracks.model.count + " " + qsTr("Tracks")
-                    font.pixelSize: Theme.fontSizeTiny
-                    color: Theme.secondaryColor
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: opacity > 0
-                    Behavior on opacity { NumberAnimation { duration: 150 } } 
-                }*/
-
-                IconButton {
+                Button {
                     id: playRadioButton
-                    width: Theme.iconSizeMedium
-                    height: Theme.iconSizeMedium
-                    anchors {
-                        verticalCenter: parent.verticalCenter
-                        leftMargin: Theme.paddingMedium
-                    }
-                    icon.source: "image://theme/icon-m-play"
-                    icon.sourceSize: Qt.size(Theme.iconSizeMedium, Theme.iconSizeMedium)
-                    onClicked: {
-                        playlistManager.replaceWithArtistRadio(artistId)
-                    }
-                }
-
-                Label {
-                    text: qsTr("Play Radio")
-                    font.pixelSize: Theme.fontSizeSmall
-                    anchors.verticalCenter: parent.verticalCenter
-                }
-
-                Item {
-                    width: Theme.paddingLarge
-                    height: parent.height
+                    text: qsTr("Play radio")
+                    onClicked: playlistManager.replaceWithArtistRadio(artistId)
                 }
             }
+
             // Add separator
             Separator {
                 width: parent.width
@@ -344,7 +304,7 @@ Page {
 
             SectionHeader {
                 id: similarArtistsSection
-                text: qsTr("Similar Artists")
+                text: qsTr("Similar artists")
             }
 
             SilicaListView {
@@ -439,7 +399,12 @@ Page {
     BusyIndicator {
         anchors.centerIn: parent
         size: BusyIndicatorSize.Large
-        running: !initialized
+        running: !initialized && !artistPage.loadFailed
+    }
+
+    ViewPlaceholder {
+        enabled: !initialized && artistPage.loadFailed
+        text: qsTr("Could not load")
     }
 
     Connections {
@@ -454,11 +419,17 @@ Page {
     Connections {
         target: tidalApi
 
+        onBackendError: {
+            // an error may belong to something else: only a page still empty after a moment has failed
+            if (!initialized) failTimer.restart()
+        }
+
         onCacheArtist: {
             if (initialized) {
                 return
             }
             if (artistId == artist_info.artistid) {
+                artistPage.loadFailed = false
                 if (!artist_info.image) {
                     artist_info.image = "image://theme/icon-m-media-artists"
                 }

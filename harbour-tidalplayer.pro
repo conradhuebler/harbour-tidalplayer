@@ -23,7 +23,6 @@ OTHER_FILES += harbour-tidalplayer.desktop \
         qml/harbour-tidalplayer.qml \
         qml/cover/CoverPage.qml \
         qml/pages/FirstPage.qml\
-        qml/pages/SecondPage.qml\
         qml/pages/Personal.qml\
         qml/pages/Settings.qml\
         qml/modules/Opal/*.* \

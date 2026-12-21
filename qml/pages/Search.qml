@@ -11,45 +11,104 @@ Item {
     readonly property int typeAlbum: 2
     readonly property int typeArtist: 3
     readonly property int typePlaylist: 4
-    readonly property int typeVideo: 5
 
-    SilicaFlickable {
+    // Results arrive in several signals; they are collected here and the
+    // visible model is rebuilt (grouped by type, filtered by the switches).
+    // - Claude Generated
+    property var allResults: []
+    property bool searched: false
+    property string lastQuery: ""
+
+    // Result filters (the switches live in the list header, which cannot be
+    // reached by id from here).
+    property bool filterAlbums: true
+    property bool filterArtists: true
+    property bool filterTracks: true
+    property bool filterPlaylists: true
+    onFilterAlbumsChanged: { tidalApi.albums = filterAlbums; rebuildTimer.restart() }
+    onFilterArtistsChanged: { tidalApi.artists = filterArtists; rebuildTimer.restart() }
+    onFilterTracksChanged: { tidalApi.tracks = filterTracks; rebuildTimer.restart() }
+    onFilterPlaylistsChanged: rebuildTimer.restart()
+
+    function startSearch(text) {
+        allResults = []
+        rebuildModel()
+        lastQuery = text
+        searched = true
+        settleTimer.restart()
+        tidalApi.genericSearch(text)
+    }
+
+    function addResult(item) {
+        allResults.push(item)
+        rebuildTimer.restart()
+    }
+
+    function typeEnabled(type) {
+        switch (type) {
+        case typeTrack:    return filterTracks
+        case typeAlbum:    return filterAlbums
+        case typeArtist:   return filterArtists
+        case typePlaylist: return filterPlaylists
+        default:           return false
+        }
+    }
+
+    // Sections in a fixed order: tracks, albums, artists, playlists.
+    function rebuildModel() {
+        listModel.clear()
+        var order = [typeTrack, typeAlbum, typeArtist, typePlaylist]
+        for (var o = 0; o < order.length; o++) {
+            if (!typeEnabled(order[o])) continue
+            for (var i = 0; i < allResults.length; i++) {
+                if (allResults[i].type === order[o])
+                    listModel.append(allResults[i])
+            }
+        }
+    }
+
+    Timer {
+        id: rebuildTimer
+        interval: 50
+        repeat: false
+        onTriggered: searchPage.rebuildModel()
+    }
+
+    // The "no results" text must not flash up before the answer had a chance to arrive.
+    Timer {
+        id: settleTimer
+        interval: 700
+        repeat: false
+    }
+
+    SilicaListView {
+        id: resultView
         anchors.fill: parent
-        clip: true //miniPlayerPanel.expanded
-        contentHeight: mainColumn.height
+        clip: true
+        cacheBuffer: height * 3        // Search results might be longer, cache more
+        model: ListModel { id: listModel }
 
-
-        // Main content column
-        Column {
-            id: mainColumn
-            width: parent.width
-            spacing: Theme.paddingLarge
-            
-            // Header-Bereich
-            Column {
-                id: header
-            width: searchPage.width
+        header: Column {
+            id: header
+            width: resultView.width
             spacing: Theme.paddingSmall
 
-            // Suchfeld
             SearchField {
                 id: searchField
                 width: parent.width
-                placeholderText: qsTr("Type and Search")
+                placeholderText: tidalApi.loginTrue ? qsTr("Search Tidal") : qsTr("Log in to search")
+                labelVisible: false
                 text: ""
-                label: qsTr("Please wait for login ...")
                 enabled: tidalApi.loginTrue
 
                 EnterKey.enabled: text.length > 0
                 EnterKey.iconSource: "image://theme/icon-m-search"
                 EnterKey.onClicked: {
-                    listModel.clear()
-                    tidalApi.genericSearch(text)
+                    searchPage.startSearch(text)
                     focus = false
                 }
             }
 
-            // Filter-Optionen
             Row {
                 spacing: Theme.paddingMedium
                 anchors {
@@ -61,187 +120,179 @@ Item {
                 SearchFilterSwitch {
                     id: searchAlbum
                     icon: "image://theme/icon-m-media-albums"
-                    checked: true
-                    onCheckedChanged: tidalApi.albums = checked
+                    checked: searchPage.filterAlbums
+                    automaticCheck: false
+                    onClicked: searchPage.filterAlbums = !searchPage.filterAlbums
                 }
 
                 SearchFilterSwitch {
                     id: searchArtists
                     icon: "image://theme/icon-m-media-artists"
-                    checked: true
-                    onCheckedChanged: tidalApi.artists = checked
+                    checked: searchPage.filterArtists
+                    automaticCheck: false
+                    onClicked: searchPage.filterArtists = !searchPage.filterArtists
                 }
 
                 SearchFilterSwitch {
                     id: searchTracks
                     icon: "image://theme/icon-m-media-songs"
-                    checked: true
-                    onCheckedChanged: tidalApi.tracks = checked
+                    checked: searchPage.filterTracks
+                    automaticCheck: false
+                    onClicked: searchPage.filterTracks = !searchPage.filterTracks
                 }
 
                 SearchFilterSwitch {
                     id: searchPlaylists
                     icon: "image://theme/icon-m-media-playlists"
-                    enabled: true
-                    checked: true
-                }
-
-                 SearchFilterSwitch {
-                    id: searchVideo
-                    icon: "image://theme/icon-m-video"
-                    enabled: false
-                    checked: false
+                    checked: searchPage.filterPlaylists
+                    automaticCheck: false
+                    onClicked: searchPage.filterPlaylists = !searchPage.filterPlaylists
                 }
             }
         }
 
-            // Suchergebnisse
-            SilicaListView {
-                width: mainColumn.width
-                leftMargin: Theme.horizontalPageMargin
-                rightMargin: Theme.horizontalPageMargin
-                clip: true
-                height: searchPage.height - header.height - Theme.paddingLarge * 2
-                contentHeight: contentItem.childrenRect.height
-            
-            // PERFORMANCE: Virtual scrolling optimizations for search results
-            cacheBuffer: height * 3        // Search results might be longer, cache more
-            model: ListModel { id: listModel }
-
-            delegate: SearchResultDelegate {
-                width: parent.width
-                itemData: model
-            }
-
-                VerticalScrollDecorator {}
+        section.property: "type"
+        section.criteria: ViewSection.FullString
+        section.delegate: SectionHeader {
+            text: {
+                switch (parseInt(section, 10)) {
+                case 1: return qsTr("Tracks")
+                case 2: return qsTr("Albums")
+                case 3: return qsTr("Artists")
+                case 4: return qsTr("Playlists")
+                default: return ""
+                }
             }
         }
+
+        delegate: SearchResultDelegate {
+            width: resultView.width
+            itemData: model
+        }
+
+        BusyIndicator {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Theme.itemSizeExtraLarge * 2
+            size: BusyIndicatorSize.Large
+            running: searchPage.searched && tidalApi.loading && listModel.count === 0
+        }
+
+        ViewPlaceholder {
+            enabled: searchPage.searched && !tidalApi.loading && !settleTimer.running
+                     && listModel.count === 0
+            text: qsTr("No results for “%1”").arg(searchPage.lastQuery)
+        }
+
+        VerticalScrollDecorator {}
     }
 
     // Connections
     Connections {
         target: tidalApi
 
-        onLoginSuccess: searchField.label = qsTr("Find")
-
-        onLoginFailed: searchField.label = qsTr("Please go to the settings and login via OAuth")
-
         onSearchResults: {
-            listModel.clear()
+            searchPage.allResults = []
             addSearchResultsToModel(search_results)
+            rebuildTimer.restart()
         }
 
-        onFoundTrack:
-        {
-            listModel.append(createTrackItem(track_info))
-        }
-
-        onFoundAlbum:
-        {
-            listModel.append(createAlbumItem(album_info))
-        }
-
-        onFoundArtist:
-        {
-            listModel.append(createArtistItem(artist_info))
-        }
-        onFoundPlaylist:
-        {
-            listModel.append(createPlaylistItem(playlist_info))
-        }
-
-        onFoundVideo:
-        {
-            listModel.append(createVideoItem(video_info))
-        }
+        onFoundTrack:    searchPage.addResult(createTrackItem(track_info))
+        onFoundAlbum:    searchPage.addResult(createAlbumItem(album_info))
+        onFoundArtist:   searchPage.addResult(createArtistItem(artist_info))
+        onFoundPlaylist: searchPage.addResult(createPlaylistItem(playlist_info))
 
         // PERFORMANCE: Batch signal handlers for improved search performance
         onFoundTracksBatch: {
             tracks_array.forEach(function(track) {
-                listModel.append(createTrackItem(track))
+                searchPage.allResults.push(createTrackItem(track))
             })
+            rebuildTimer.restart()
         }
-        
+
         onFoundAlbumsBatch: {
             albums_array.forEach(function(album) {
-                listModel.append(createAlbumItem(album))
+                searchPage.allResults.push(createAlbumItem(album))
             })
+            rebuildTimer.restart()
         }
-        
+
         onFoundArtistsBatch: {
             artists_array.forEach(function(artist) {
-                listModel.append(createArtistItem(artist))
+                searchPage.allResults.push(createArtistItem(artist))
             })
+            rebuildTimer.restart()
         }
-        
+
         onFoundPlaylistsBatch: {
             playlists_array.forEach(function(playlist) {
-                listModel.append(createPlaylistItem(playlist))
+                searchPage.allResults.push(createPlaylistItem(playlist))
             })
+            rebuildTimer.restart()
         }
-
     }
 
-    // Hilfsfunktionen
+    // Helpers
     function addSearchResultsToModel(results) {
-        // Tracks hinzufügen
         results.tracks.forEach(function(track) {
-            listModel.append(createTrackItem(track))
+            searchPage.allResults.push(createTrackItem(track))
         })
-
-        // Albums hinzufügen
         results.albums.forEach(function(album) {
-            listModel.append(createAlbumItem(album))
+            searchPage.allResults.push(createAlbumItem(album))
         })
-
-        // Artists hinzufügen
         results.artists.forEach(function(artist) {
-            listModel.append(createArtistItem(artist))
+            searchPage.allResults.push(createArtistItem(artist))
         })
-        // Playlist hinzufügen
         results.playlists.forEach(function(playlist) {
-            listModel.append(createPlaylistItem(playlist))
+            searchPage.allResults.push(createPlaylistItem(playlist))
         })
     }
 
+    // Every row has the same set of roles (a ListModel fixes them with the first item).
     function createTrackItem(track) {
         return {
             name: track.title,
-            artist: track.artist,
-            album: track.album,
+            artist: track.artist ? track.artist : "",
+            album: track.album ? track.album : "",
             trackid: track.trackid,
             albumid: track.albumid,
-            artistid: track.artistid,
+            artistid: track.artistid ? track.artistid : "",
             playlistid: "",
             type: typeTrack,
-            image: track.image,
-            duration: track.duration,
-            mixid : ""// track.mixid
+            image: track.image ? track.image : "",
+            duration: track.duration ? track.duration : 0,
+            numTracks: 0
         }
     }
 
     function createAlbumItem(album) {
         return {
             name: album.title,
+            artist: album.artist ? album.artist : "",
+            album: "",
             albumid: album.albumid,
-            artistid: album.artistid,
+            artistid: album.artistid ? album.artistid : "",
             playlistid: "",
             trackid: "",
             type: typeAlbum,
-            image: album.image,
-            duration: album.duration
+            image: album.image ? album.image : "",
+            duration: album.duration ? album.duration : 0,
+            numTracks: album.num_tracks ? album.num_tracks : 0
         }
     }
 
     function createArtistItem(artist) {
         return {
             name: artist.name,
+            artist: "",
+            album: "",
             artistid: artist.artistid,
-            albumid:artist.albumid,
-            playlistid : "",
-            trackid : "",
+            albumid: 0,
+            playlistid: "",
+            trackid: "",
             type: typeArtist,
-            image: artist.image
+            image: artist.image ? artist.image : "",
+            duration: 0,
+            numTracks: 0
         }
     }
 
@@ -250,33 +301,16 @@ Item {
             console.log("Found playlist", playlist.title, playlist.playlistid)
         return {
             name: playlist.title,
+            artist: "",
+            album: "",
             playlistid: playlist.playlistid,
             artistid: "",
             albumid: 0,
             trackid: "",
             type: typePlaylist,
-            image: playlist.image,
-            duration: playlist.duration
-        }
-    }
-
-    /*
-    'playlistid': 'a1010338-0ebe-49f9-85e9-91e5bd4c54f7',
-    'title': 'Metal Party Classics', 
-    'image': 'https://resources.tidal.com/images/0db830f2/f569/45c5/984a/da9a38188fb9/320x320.jpg',
-     'duration': 9335, 'num_tracks': 40, 
-     'description': "Get that hard rockin' party started with these shout-a-long friendly all-time classics! (Photo: Johannes Havn / Pexels)", 
-     'type': 'playlist
-    */
-
-    function createVideoItem(video) {
-        if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-            console.log("Found video", video.title)
-        return {
-            name: video.title,
-            videoid:video.videoid,
-            type: typeVideo,
-            image: video.image
+            image: playlist.image ? playlist.image : "",
+            duration: playlist.duration ? playlist.duration : 0,
+            numTracks: playlist.num_tracks ? playlist.num_tracks : 0
         }
     }
 }

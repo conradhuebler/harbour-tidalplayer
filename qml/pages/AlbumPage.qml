@@ -12,6 +12,13 @@ Page {
     property bool isHeaderCollapsed: false
     property bool isFav: false
     property bool initialized: false
+    // The request for the album failed: stop the spinner. - Claude Generated
+    property bool loadFailed: false
+    Timer {
+        id: failTimer
+        interval: 4000
+        onTriggered: if (albumData === null) albumPage.loadFailed = true
+    }
     // The UI's height for this orientation, valid from the first frame -
     // pageStack is not sized yet while the page is being built.
     // - Claude Generated
@@ -19,16 +26,12 @@ Page {
 
     allowedOrientations: Orientation.All
 
-    function saveAlbumAsPlaylist(name) {
+    function saveAlbumAsPlaylist(name, location) {
         var trackIds = []
-        // Wir nutzen die Tracks aus dem Album-Cache
         if (albumData) {
-            var tracks = tidalApi.getAlbumTracks(albumId)
-            for(var i = 0; i < trackList.model.count; i++) {
-                var track = trackList.model.get(i)
-                trackIds.push(track.trackid)
-            }
-            playlistStorage.savePlaylist(name, trackIds, 0)
+            for (var i = 0; i < trackList.model.count; i++)
+                trackIds.push(String(trackList.model.get(i).trackid))
+            applicationWindow.createPlaylistFrom(name, location, trackIds, 0)
         }
     }
 
@@ -54,16 +57,16 @@ Page {
         PullDownMenu {
 
         MenuItem {
-                text: qsTr("Save as Playlist")
+                text: qsTr("Save as playlist…")
                 onClicked: {
                     if (albumData) {
-                        var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/saveplaylist.qml"), {
-                            "suggestedName": albumData.title
+                        var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/PlaylistNameDialog.qml"), {
+                            dialogTitle: qsTr("Save as playlist"),
+                            initialName: albumData.title,
+                            askLocation: true
                         })
                         dialog.accepted.connect(function() {
-                            if (dialog.playlistName.length > 0) {
-                                saveAlbumAsPlaylist(dialog.playlistName)
-                            }
+                            saveAlbumAsPlaylist(dialog.name, dialog.location)
                         })
                     }
                 }
@@ -71,16 +74,12 @@ Page {
             }
 
             MenuItem {
-                text: qsTr("Share")
+                text: qsTr("Copy link")
+                enabled: albumData !== null
                 onClicked: {
                     if (albumData) {
-                        var shareText = qsTr("Check out this album: %1 by %2").arg(albumData.title).arg(albumData.artist);
-                        var shareUrl = "https://tidal.com/album/" + albumData.albumid;
-                        var shareData = {
-                            text: shareText,
-                            url: shareUrl
-                        };
-                        Clipboard.text = shareText + "\n" + shareUrl;
+                        Clipboard.text = "https://tidal.com/album/" + albumData.albumid
+                        applicationWindow.showInfoNotification("", qsTr("Link copied"))
                     }
                 }
             }
@@ -94,7 +93,7 @@ Page {
 
             PageHeader {
                 id: header
-                title: albumData ? albumData.title : qsTr("Album Info")
+                title: albumData ? albumData.title : qsTr("Album")
             }
 
             Item {
@@ -209,7 +208,7 @@ Page {
 
                         Label {
                             width: parent.width
-                            text: albumData ? qsTr("Released: ") + albumData.year : ""
+                            text: albumData ? qsTr("Released: %1").arg(albumData.year) : ""
                             color: Theme.secondaryColor
                             font.pixelSize: Theme.fontSizeSmall
                             opacity: isHeaderCollapsed ? 0.0 : 1.0
@@ -219,7 +218,7 @@ Page {
 
                         Label {
                             width: parent.width
-                            text: albumData ? qsTr("Tracks: ") + albumData.num_tracks : ""
+                            text: albumData ? qsTr("%n tracks", "", albumData.num_tracks) : ""
                             color: Theme.secondaryColor
                             font.pixelSize: Theme.fontSizeSmall
                             opacity: isHeaderCollapsed ? 0.0 : 1.0
@@ -231,56 +230,25 @@ Page {
             }
         Row {
             id: albumControlBar
-            width: parent.width
-            height: Theme.itemSizeSmall
             spacing: Theme.paddingMedium
             anchors {
                 left: parent.left
                 right: parent.right
-                margins: Theme.paddingMedium
+                margins: Theme.horizontalPageMargin
             }
 
-            IconButton {
-                width: Theme.iconSizeMedium
-                height: Theme.iconSizeMedium
-                icon.source: "image://theme/icon-m-play"
-                anchors.verticalCenter: parent.verticalCenter
-                onClicked: {
-                    if (albumData) {
-                        playlistManager.replaceWithAlbum(albumId)
-                    }
-                }
+            Button {
+                preferredWidth: Theme.buttonWidthSmall
+                text: qsTr("Play")
+                enabled: albumData !== null
+                onClicked: playlistManager.replaceWithAlbum(albumId)
             }
 
-            IconButton {
-                width: Theme.iconSizeMedium
-                height: Theme.iconSizeMedium
-                icon.source: "image://theme/icon-m-add"
-                anchors.verticalCenter: parent.verticalCenter
-                onClicked: {
-                    if (albumData) {
-                        playlistManager.appendAlbum(albumId)
-                    }
-                }
-            }
-
-            Label {
-                text: qsTr("Play Album")
-                // color: Theme.highlightColor
-                font.pixelSize: Theme.fontSizeSmall
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Item {
-                width: Theme.paddingLarge
-                height: parent.height
-            }
-
-            Label {
-                text: albumData ? qsTr("%n tracks", "", albumData.num_tracks) : ""
-                color: Theme.secondaryColor
-                font.pixelSize: Theme.fontSizeExtraSmall
-                anchors.verticalCenter: parent.verticalCenter
+            Button {
+                preferredWidth: Theme.buttonWidthMedium
+                text: qsTr("Add to queue")
+                enabled: albumData !== null
+                onClicked: playlistManager.appendAlbum(albumId)
             }
         }
 
@@ -308,7 +276,12 @@ Page {
     BusyIndicator {
         anchors.centerIn: parent
         size: BusyIndicatorSize.Large
-        running: albumData === null
+        running: albumData === null && !albumPage.loadFailed
+    }
+
+    ViewPlaceholder {
+        enabled: albumData === null && albumPage.loadFailed
+        text: qsTr("Could not load")
     }
 
     Component.onCompleted: {
@@ -337,11 +310,17 @@ Page {
     Connections {
 
         target: tidalApi
+        onBackendError: {
+            // an error may belong to something else: only a page still empty after a moment has failed
+            if (albumData === null) failTimer.restart()
+        }
+
         onCacheAlbum: {
             if (initialized) {
                 return
             }
             if (albumId === album_info.albumid) {
+                albumPage.loadFailed = false
                 albumData = cacheManager.getAlbumInfo(albumId)
                 if (albumData) {
                     initialized = true

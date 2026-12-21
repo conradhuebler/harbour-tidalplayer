@@ -3,22 +3,31 @@ import Sailfish.Silica 1.0
 import Sailfish.WebView 1.0
 import Sailfish.WebEngine 1.0
 import Sailfish.WebView.Popups 1.0
-import Nemo.Configuration 1.0
 
 Dialog {
     id: accountSettings
     allowedOrientations: Orientation.All
     canAccept: false
 
-    ConfigurationValue {
-        id: mail
-        key: "/mail"
+    // After a successful login go back to the start page, not to Settings.
+    // - Claude Generated
+    acceptDestination: applicationWindow.mainPage
+    acceptDestinationAction: PageStackAction.Pop
+
+    // The Tidal address arrives from the backend a moment after the dialog opens.
+    property bool urlReceived: false
+
+    DialogHeader {
+        id: dialogHeader
+        title: qsTr("Log in to Tidal")
+        acceptText: ""
+        cancelText: qsTr("Cancel")
     }
 
     // Error banner for login failures
     Rectangle {
         id: errorBanner
-        anchors.top: parent.top
+        anchors.top: dialogHeader.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         height: errorLabel.height + 2 * Theme.paddingLarge
@@ -45,34 +54,55 @@ Dialog {
     }
 
     WebView {
-        width: parent.width
-        anchors.horizontalCenter: parent.horizontalCenter
         id: webView
-        anchors.fill: parent
-
-        url: "http://www.sailfishos.org"
+        anchors {
+            top: dialogHeader.bottom
+            left: parent.left
+            right: parent.right
+            bottom: parent.bottom
+        }
+        visible: accountSettings.urlReceived
         httpUserAgent: "Mozilla/5.0 (Mobile; rv:78.0) Gecko/78.0 Firefox/78.0"
 
         popupProvider: PopupProvider { }
     }
 
+    BusyIndicator {
+        anchors.centerIn: parent
+        size: BusyIndicatorSize.Large
+        running: !accountSettings.urlReceived
+    }
+
+    Label {
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            top: parent.verticalCenter
+            topMargin: Theme.itemSizeLarge
+        }
+        visible: !accountSettings.urlReceived
+        text: qsTr("Opening the Tidal login…")
+        color: Theme.secondaryHighlightColor
+    }
+
     Connections {
         target: tidalApi
         onAuthUrl: {
-            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                console.log(url)
-            Clipboard.text = mail.value
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 2)
+                console.log("OAuth: login address received")
+            accountSettings.urlReceived = true
             webView.url = "https://" + url
         }
 
         onLoginSuccess: {
             accountSettings.canAccept = true
+            // TidalApi has already logged in; a second checkAndLogin() here
+            // used to start a second login.
             accountSettings.accept()
-            authManager.checkAndLogin()
         }
 
         onLoginFailed: {
-            console.error("OAuth: Login failed")
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("OAuth: Login failed")
             errorBanner.visible = true
             errorTimer.start()
         }

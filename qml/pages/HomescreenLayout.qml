@@ -17,13 +17,13 @@ Page {
         // SectionID "topartist" backs onFavArtists, SectionID "favArtists"
         // backs onTopArtist — the historical names are inverted from the
         // data they carry, so the user-facing labels are swapped here.
-        "topartist":        qsTr("Favorite Artists"),
-        "topalbum":         qsTr("Top Albums"),
-        "toptrack":         qsTr("Top Tracks"),
-        "personalPlaylist": qsTr("Personal Playlists"),
-        "dailyMixes":       qsTr("Custom Mixes"),
-        "radioMixes":       qsTr("Personal Radio Stations"),
-        "favArtists":       qsTr("Top Artists")
+        "topartist":        qsTr("Favorite artists"),
+        "topalbum":         qsTr("Favorite albums"),
+        "toptrack":         qsTr("Favorite tracks"),
+        "personalPlaylist": qsTr("My playlists"),
+        "dailyMixes":       qsTr("My mixes"),
+        "radioMixes":       qsTr("My radio stations"),
+        "favArtists":       qsTr("Most played artists")
     })
 
     readonly property var visibilityKeys: ({
@@ -86,8 +86,12 @@ Page {
 
     SilicaListView {
         id: layoutView
-        anchors.fill: parent
-        header: PageHeader { title: qsTr("Homescreen Layout") }
+        anchors {
+            fill: parent
+            rightMargin: minPlayerPanel.reservedRight
+            bottomMargin: minPlayerPanel.reservedBottom
+        }
+        header: PageHeader { title: qsTr("Arrange home screen") }
 
         PullDownMenu {
             MenuItem {

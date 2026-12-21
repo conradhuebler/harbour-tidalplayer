@@ -1,6 +1,6 @@
 // Claude Generated
-// Shared layout for a homescreen section: SectionHeader (with tap-to-toggle
-// filter), optional SearchField (with optional debounce), HorizontalList of
+// Shared layout for a homescreen section: SectionHeader (with a search icon
+// that toggles the filter), optional SearchField (with optional debounce), HorizontalList of
 // items, and the LocalStorage cache plumbing.
 //
 // A section file just sets `title` + `cacheKey` and declares its own
@@ -20,8 +20,7 @@ Column {
     property string title
     // Persistent LocalStorage cache key. Empty disables caching for this section.
     property string cacheKey: ""
-    // Empty placeholder => no SearchField rendered and the section header
-    // does not tap-toggle a filter.
+    // Empty placeholder => no SearchField and no search icon in the header.
     property string filterPlaceholder: ""
     // 0 => filter updates synchronously on every keystroke. >0 => debounce.
     property int filterDebounceMs: 0
@@ -32,14 +31,44 @@ Column {
     // Default child slot - section files drop their Connections {} here.
     default property alias _content: extraContent.data
 
-    SectionHeader {
-        text: section.title
-        MouseArea {
-            anchors.fill: parent
-            enabled: section.hasFilter
+    // Header: tapping the title opens PlaylistsPage when the section asks for
+    // it; the filter field is toggled by the search icon only.
+    // - Claude Generated
+    property bool opensPlaylists: false
+
+    Item {
+        width: parent.width
+        height: sectionHeader.height
+
+        SectionHeader {
+            id: sectionHeader
+            anchors {
+                left: parent.left
+                right: filterButton.visible ? filterButton.left : parent.right
+            }
+            text: section.title
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: section.opensPlaylists
+                onClicked: pageStack.push(Qt.resolvedUrl("../PlaylistsPage.qml"))
+            }
+        }
+
+        IconButton {
+            id: filterButton
+            anchors {
+                right: parent.right
+                rightMargin: Theme.horizontalPageMargin - Theme.paddingMedium
+                verticalCenter: parent.verticalCenter
+            }
+            visible: section.hasFilter
+            icon.source: "image://theme/icon-m-search"
+            highlighted: filter.visible
             onClicked: {
                 filter.visible = !filter.visible
                 if (filter.visible) filter.forceActiveFocus()
+                else filter.text = ""
             }
         }
     }
@@ -130,6 +159,13 @@ Column {
         if (cacheKey !== "" && applicationWindow.personalPage) {
             applicationWindow.personalPage.cacheItem(cacheKey, type, data)
         }
+    }
+
+    // Logout: drop what the shelf still shows. - Claude Generated
+    Connections {
+        target: applicationWindow.personalPage
+        ignoreUnknownSignals: true
+        onCacheCleared: theList.clearItems()
     }
 
     Component.onCompleted: {

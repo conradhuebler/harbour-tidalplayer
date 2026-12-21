@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 
 HomeSection {
     id: section
-    title: qsTr("Custom Mixes")
+    title: qsTr("My mixes")
     cacheKey: "dailyMixes"
     filterPlaceholder: qsTr("Filter mixes")
 

@@ -4,7 +4,8 @@ import Sailfish.Silica 1.0
 
 HomeSection {
     id: section
-    title: qsTr("Personal Playlists")
+    title: qsTr("My playlists")
+    opensPlaylists: true
     cacheKey: "personalPlaylist"
     filterPlaceholder: qsTr("Filter playlists")
 

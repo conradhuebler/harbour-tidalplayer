@@ -33,7 +33,7 @@ Page {
         PullDownMenu {
 
             MenuItem {
-                text: qsTr("Play All")
+                text: qsTr("Play all")
                 onClicked: {
                     playlistManager.replaceWithMix(playlistId)
                 }

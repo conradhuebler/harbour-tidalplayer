@@ -4,7 +4,7 @@ import Sailfish.Silica 1.0
 
 HomeSection {
     id: section
-    title: qsTr("Top Tracks")
+    title: qsTr("Favorite tracks")
     cacheKey: "toptrack"
     filterPlaceholder: qsTr("Filter tracks")
 
