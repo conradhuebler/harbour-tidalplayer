@@ -139,10 +139,15 @@ function artistInfo(a, bio) {
     };
 }
 
+// Id of the logged-in user, so playlistInfo can tell the user's own playlists apart.
+var ownerId = "";
+
 function playlistInfo(p) {
     p = unwrap(p);
     if (!p || !p.uuid) return null;
     return {
+        own: !!(ownerId && p.creator && String(p.creator.id) === ownerId),
+        isPublic: !!p.publicPlaylist,
         playlistid: String(p.uuid),
         title: String(p.title || ""),
         image: imageUrl(p.squareImage || p.image, 320),
@@ -231,6 +236,7 @@ function classifyItem(item, moduleKind) {
 function Client(opts) {
     opts = opts || {};
     this.http = opts.http || xhrHttp;
+    this.onEmail = opts.onEmail || function() {};   // (address) - the token answer names the account
     this.onToken = opts.onToken || function() {};   // (access, refresh, expiryEpoch)
     this.tokenType = "Bearer";
     this.accessToken = "";
@@ -370,6 +376,7 @@ Client.prototype._storeToken = function(json) {
     if (json.token_type) this.tokenType = json.token_type;
     this.expiry = nowSec() + (json.expires_in || 0);
     this.onToken(this.accessToken, this.refreshToken, String(this.expiry));
+    if (json.user && json.user.email) { this.email = json.user.email; this.onEmail(this.email); }
 };
 
 // Renews the access token. Concurrent callers share one request.
@@ -400,6 +407,15 @@ Client.prototype.checkSession = function(margin, cb) {
     this.refresh(cb);
 };
 
+// The account's address, for display only: not every token answer carries it.
+Client.prototype._fetchEmail = function() {
+    var self = this;
+    if (this.email || !this.userId) return;
+    this.request("GET", "users/" + this.userId, {}, function(err, json) {
+        if (!err && json && json.email) { self.email = json.email; self.onEmail(json.email); }
+    });
+};
+
 // Resume with stored tokens: renew if needed, then fetch session/country/user.
 Client.prototype.loginWithToken = function(tokenType, access, refresh, expiry, cb) {
     var self = this;
@@ -413,6 +429,8 @@ Client.prototype.loginWithToken = function(tokenType, access, refresh, expiry, c
             self.sessionId = json.sessionId;
             self.countryCode = json.countryCode;
             self.userId = String(json.userId);
+            ownerId = self.userId;
+            self._fetchEmail();
             cb(null);
         });
     }
@@ -453,6 +471,8 @@ Client.prototype._pollDevice = function(deviceCode, interval, deadline, done, ge
                     self.sessionId = s.sessionId;
                     self.countryCode = s.countryCode;
                     self.userId = String(s.userId);
+                    ownerId = self.userId;
+                    self._fetchEmail();
                     done(null);
                 });
                 return;
@@ -776,16 +796,26 @@ Client.prototype.removeFromPlaylist = function(id, indices, cb) {
     });
 };
 
-// Removes every occurrence of the given track ids.
+// Removes every occurrence of the given track ids. Positions count every item of the playlist
+// (videos too), so they are taken from /items, not from /tracks. The ETag is read first and
+// sent with the delete: if the playlist changes in between, the server refuses the write.
 Client.prototype.removeTracksFromPlaylist = function(id, trackIds, cb) {
     var self = this;
-    this.playlistTracks(id, function(err, tracks) {
+    this._playlistState(id, function(err, st) {
         if (err) { cb(err); return; }
-        var wanted = {}, idx = [], i;
-        for (i = 0; i < trackIds.length; i++) wanted[String(trackIds[i])] = true;
-        for (i = 0; i < tracks.length; i++) if (wanted[tracks[i].trackid]) idx.push(i);
-        if (!idx.length) { cb(null, false); return; }
-        self.removeFromPlaylist(id, idx, cb);
+        self.getAll("playlists/" + id + "/items", {}, function(e2, items) {
+            if (e2) { cb(e2); return; }
+            var wanted = {}, idx = [], i, it;
+            for (i = 0; i < trackIds.length; i++) wanted[String(trackIds[i])] = true;
+            for (i = 0; i < items.length; i++) {
+                it = items[i];
+                if (it && String(it.type).toLowerCase() === "track" && it.item && wanted[String(it.item.id)])
+                    idx.push(i);
+            }
+            if (!idx.length) { cb(null, false); return; }
+            self.request("DELETE", "playlists/" + id + "/items/" + idx.join(","),
+                { headers: etagHeaders(st) }, function(e3) { cb(e3, !e3); });
+        });
     });
 };
 

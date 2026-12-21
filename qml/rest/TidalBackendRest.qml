@@ -23,6 +23,7 @@ QtObject {
     signal oauth_refresh(string access, string refresh, string expiry)
     signal oauth_failed()
     signal get_url(string url)
+    signal user_email(string email)
     signal get_token(string type, string access, string refresh, string expiry)
 
     signal searchFinished()          // end of genericSearch (success or error); Sailfish request queue
@@ -39,6 +40,7 @@ QtObject {
 
     signal playlist_load(var info)
     signal playback_info(var info)
+    signal playbackFailed(string trackId, string message)   // the stream URL of a track could not be had (unavailable, region, network)
 
     signal foundTracksBatch(var items)
     signal foundArtistsBatch(var items)
@@ -67,9 +69,13 @@ QtObject {
     // playlist editing, lyrics, videos (new: the Python backend has none of these)
     signal playlistCreated(var info)
     signal playlistChanged(string playlistId)       // edited, tracks added/removed/moved
+    signal playlistTracksAdded(string playlistId, int added, int requested)   // duplicates are skipped by the server
+    signal playlistTrackIds(string playlistId, var ids)        // all track ids of a playlist, in order
+    signal playlistFailed(string playlistId, string message)   // a playlist request failed (playlistId "" = creating one)
     signal playlistDeleted(string playlistId)
     signal lyricsLoaded(var info)                   // {trackid, text, subtitles, provider, rightToLeft}
     signal noLyrics(string trackId)
+    signal lyricsFailed(string trackId, string message)     // the request failed (not the same as: no lyrics)
     signal videoInfoLoaded(var info)
     signal videoUrl(string videoId, string url)
     signal artistVideo(var info)
@@ -107,6 +113,7 @@ QtObject {
 
     function _makeClient() {
         var c = new Rest.Client({
+            onEmail: function(address) { root.user_email(address) },
             onToken: function(access, refresh, expiry) {
                 root.oauth_refresh(access, refresh, expiry)
             },
@@ -317,9 +324,9 @@ QtObject {
 
     function getTrackUrl(id) {
         client.track(id, function(err, track) {
-            if (err) { _error(err); return }
+            if (err) { _error(err); root.playbackFailed(String(id), _message(err)); return }
             client.trackStream(id, function(err2, s) {
-                if (err2) { _error(err2); return }
+                if (err2) { _error(err2); root.playbackFailed(String(id), _message(err2)); return }
                 root.playback_info({ track: track, url: s.url })
             })
         })
@@ -345,7 +352,12 @@ QtObject {
     function _load(source, sourceId, fetch, mode, startTrackId) {
         _busy(function(done) {
             fetch(function(err, tracks) {
-                if (err) _error(err)
+                if (err) {
+                    _error(err)
+                    // the queue code waits for this answer: tell it nothing came (it must not stay "loading")
+                    root.playlist_load({ source: source, source_id: sourceId !== undefined && sourceId !== null ? String(sourceId) : "",
+                                         mode: mode || "replace", track_ids: [], start_track_id: "", failed: true })
+                }
                 else _sendPlaylistLoad(source, sourceId, tracks, mode, startTrackId)
                 done()
             })
@@ -482,37 +494,58 @@ QtObject {
     // ---- playlist editing -------------------------------------------------------------------
     function createPlaylist(title, description) {
         client.createPlaylist(title, description, function(err, info) {
-            if (err) { _error(err); return }
+            if (err) { _error(err); root.playlistFailed("", _message(err)); return }
             root.cachePlaylist(info)
             root.playlistCreated(info)
         })
     }
     function _changed(id) {
         return function(err, ok) {
-            if (err) _error(err)
+            if (err) { _error(err); root.playlistFailed(String(id), _message(err)) }
             else if (ok !== false) root.playlistChanged(String(id))
         }
     }
     function editPlaylist(id, title, description) { client.editPlaylist(id, title, description, _changed(id)) }
     // trackIds: array of ids; position < 0 appends
     function addTracksToPlaylist(id, trackIds, position) {
-        client.addToPlaylist(id, trackIds, false, position === undefined ? -1 : position, _changed(id))
+        client.addToPlaylist(id, trackIds, false, position === undefined ? -1 : position, function(err, addedIds) {
+            if (err) { _error(err); root.playlistFailed(String(id), _message(err)); return }
+            root.playlistTracksAdded(String(id), addedIds ? addedIds.length : 0, trackIds.length)
+            root.playlistChanged(String(id))
+        })
     }
-    function removeTracksFromPlaylist(id, trackIds) { client.removeTracksFromPlaylist(id, trackIds, _changed(id)) }
+    // Always answers with playlistChanged (also when none of the tracks was in the playlist),
+    // so a caller that waits for it does not wait for nothing.
+    function removeTracksFromPlaylist(id, trackIds) {
+        client.removeTracksFromPlaylist(id, trackIds, function(err) {
+            if (err) { _error(err); root.playlistFailed(String(id), _message(err)); return }
+            root.playlistChanged(String(id))
+        })
+    }
     function removeIndicesFromPlaylist(id, indices) { client.removeFromPlaylist(id, indices, _changed(id)) }
     function moveInPlaylist(id, indices, position) { client.moveInPlaylist(id, indices, position, _changed(id)) }
     function setPlaylistPublic(id, isPublic) { client.setPlaylistPublic(id, isPublic, _changed(id)) }
     function deletePlaylist(id) {
         client.deletePlaylist(id, function(err, ok) {
-            if (err) _error(err)
+            if (err) { _error(err); root.playlistFailed(String(id), _message(err)) }
             else if (ok) root.playlistDeleted(String(id))
+        })
+    }
+
+    // All track ids of a playlist (for comparing it with a playlist on the device).
+    function getPlaylistTrackIds(id) {
+        client.playlistTracks(id, function(err, tracks) {
+            if (err) { root.playlistFailed(String(id), _message(err)); return }
+            var ids = []
+            for (var i = 0; i < tracks.length; i++) ids.push(tracks[i].trackid)
+            root.playlistTrackIds(String(id), ids)
         })
     }
 
     // ---- lyrics ----------------------------------------------------------------------------------
     function getLyrics(trackId) {
         client.lyrics(trackId, function(err, l) {
-            if (err) _error(err)
+            if (err) { _error(err); root.lyricsFailed(String(trackId), _message(err)) }
             else if (!l) root.noLyrics(String(trackId))
             else root.lyricsLoaded(l)
         })
