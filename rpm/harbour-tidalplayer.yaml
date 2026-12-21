@@ -39,6 +39,13 @@ Requires:
   - libsailfishapp-launcher
   - amber-mpris
   - nemo-qml-plugin-notifications-qt5
+  - nemo-qml-plugin-configuration-qt5
+  - sailfish-components-webview-qt5
+  - sailfish-components-webview-qt5-popups
+  - qt5-qtgraphicaleffects
+  - qt5-qtdeclarative-import-multimedia
+  - qt5-qtdeclarative-import-localstorageplugin
+  - qt5-qtfeedback
 
 # All installed files
 Files:

@@ -25,6 +25,13 @@ Requires:   sailfishsilica-qt5 >= 0.10.9
 Requires:   libsailfishapp-launcher
 Requires:   amber-mpris
 Requires:   nemo-qml-plugin-notifications-qt5
+Requires:   nemo-qml-plugin-configuration-qt5
+Requires:   sailfish-components-webview-qt5
+Requires:   sailfish-components-webview-qt5-popups
+Requires:   qt5-qtgraphicaleffects
+Requires:   qt5-qtdeclarative-import-multimedia
+Requires:   qt5-qtdeclarative-import-localstorageplugin
+Requires:   qt5-qtfeedback
 BuildRequires:  pkgconfig(sailfishapp) >= 1.0.2
 BuildRequires:  pkgconfig(Qt5Core)
 BuildRequires:  pkgconfig(Qt5Qml)

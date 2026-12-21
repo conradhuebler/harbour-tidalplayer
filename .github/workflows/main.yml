@@ -29,7 +29,9 @@ jobs:
       if: startsWith(github.ref, 'refs/tags/')
       run: |
         version=$(awk '/^Version:/{print $2}' rpm/harbour-tidalplayer.spec)
+        yamlversion=$(awk '/^Version:/{print $2}' rpm/harbour-tidalplayer.yaml)
         test "${GITHUB_REF_NAME}" = "$version" || { echo "tag ${GITHUB_REF_NAME} != spec version $version"; exit 1; }
+        test "$version" = "$yamlversion" || { echo "spec version $version != yaml version $yamlversion"; exit 1; }
 
     - name: Build the noarch RPM
       run: scripts/build-rpm.sh rpm-out

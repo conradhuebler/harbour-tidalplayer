@@ -19,7 +19,8 @@ This project's development is driven by Claude AI. The current icon (bars formin
 ### 🎵 Core Music Features
 - ✅ **Tidal Account Integration** - Full OAuth authentication with token refresh
 - ✅ **Music Library Access** - Browse and search Tidal's complete music catalog
-- ✅ **Playlist Management** - Create, edit, and manage personal playlists
+- ✅ **Playlists in one place** - Playlists on this device, on Tidal, or both: kept in step by a synchronization that copies additions and removals in both directions (by hand, or automatically for the playlists you choose). Create, rename, make public, delete.
+- ✅ **Lyrics** - Plain and time-synchronized lyrics for the playing track and from every track's menu
 - ✅ **Playback Control** - Play tracks, albums, playlists, and mixes
 - ✅ **Media Controls** - Play, pause, next, previous with MPRIS system integration
 - ✅ **Track Information** - Complete metadata display with album artwork
@@ -64,7 +65,7 @@ This project's development is driven by Claude AI. The current icon (bars formin
 
 ### 🔧 System Integration
 - ✅ **MPRIS Media Controls** - System-wide media control integration
-- ✅ **Reduced Permissions** - Only Internet + Audio permissions required
+- ✅ **Reduced Permissions** - Runs in the Sailfish sandbox (Sailjail) with Internet, Audio and Notifications only
 - ✅ **System Notifications** - Native notification banners
 - ✅ **Cover Page Support** - Track info and timer display in cover
 - ✅ **MiniPlayer** - Persistent mini player with progress slider
