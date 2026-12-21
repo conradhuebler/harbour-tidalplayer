@@ -17,8 +17,21 @@ DockedPanel {
     // - Claude Generated
     onOpenChanged: {
         if (!open && tidalApi.loginTrue) {
+            stateTouched = true         // the user folded it on purpose
             playerState = 0
             open = true
+        }
+    }
+
+    // Brings the queue up without discarding the page stack: the queue tab on
+    // the start page, the cover-flow queue page everywhere else.
+    // - Claude Generated
+    function showQueue() {
+        var page = pageStack.currentPage
+        if (page === applicationWindow.mainPage) {
+            applicationWindow.mainPage.showPlaylist()
+        } else if (!page || String(page).indexOf("QueueCoverFlowPage") !== 0) {
+            pageStack.push(Qt.resolvedUrl("../QueueCoverFlowPage.qml"))
         }
     }
 
@@ -51,7 +64,27 @@ DockedPanel {
     // "hidden" state: closing the panel outright left the pulley menu as the
     // only way back, and every imperative write to `open` also killed its
     // binding to the login state. - Claude Generated
-    property int playerState: 2
+    // Starts folded: with nothing queued a large panel full of disabled
+    // buttons is noise. It opens by itself when the first track is queued
+    // (see _autoExpand), unless the user has chosen a state.
+    property int playerState: 0
+    property bool stateTouched: false
+    property int _lastQueueSize: 0
+    // The queue ran out and the player was asked to hide: title and cover blank
+    property bool finishedHidden: false
+    // bumped when track metadata arrives, so the info label looks again
+    property int infoRevision: 0
+
+    function _autoExpand() {
+        var size = playlistManager.size
+        if (size === 0) {
+            stateTouched = false
+        } else if (_lastQueueSize === 0 && !stateTouched) {
+            playerState = 2
+        }
+        _lastQueueSize = size
+    }
+    Component.onCompleted: _autoExpand()
     property real hiddenHeight: toggleStrip.height + Theme.paddingSmall * 2
     // Mini shows the toggle strip, the transport row and the title - plus the
     // hairline progress at the panel's bottom edge, which costs no layout
@@ -86,26 +119,13 @@ DockedPanel {
         z: 0  // Same level as background image
         
         property real startY: 0
+        property real startX: 0
+        property bool pressedOnTitle: false
         property real swipeThreshold: 100
         
         preventStealing: true
         propagateComposedEvents: false
 
-        // long-press timer
-        Timer {
-            id: longPressTimer
-            interval: 600   // ms for long press
-            repeat: false
-            running: false
-            onTriggered: {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("LONG PRESS detected - show playlist")
-                applicationWindow.mainPage.showPlaylist()
-                // stop further gesture processing for this press
-                longPressTimer.stop()
-            }
-        }        
-        
         // contains() takes coordinates in the item's own space, so the point
         // has to be mapped there first - the controls sit inside a margined
         // Column, not at the panel's origin. - Claude Generated
@@ -118,16 +138,15 @@ DockedPanel {
 
         onPressed: {
             startY = mouse.y
+            startX = mouse.x
             // Check if touch is on interactive controls - exclude them from swipe handling
             var touchOnControls = touchInside(controlsContainer, mouse.x, mouse.y)
             var touchOnProgressArea = touchInside(progressContainer, mouse.x, mouse.y)
             
             mouse.accepted = !touchOnControls && !touchOnProgressArea
-            
-            // start long-press detection only for touches we accepted
-            if (mouse.accepted) {
-                longPressTimer.start()
-            }
+            // The title is not a control of its own: a tap on it is told apart
+            // from a swipe on release, so a swipe may still start there.
+            pressedOnTitle = mouse.accepted && touchInside(titleContainer, mouse.x, mouse.y)
 
             if (applicationWindow.settings.debugLevel >= 3) {
                 console.log("SWIPE: Touch at", mouse.x, mouse.y, "controls:", touchOnControls, "progress:", touchOnProgressArea, "accepted:", mouse.accepted)
@@ -141,27 +160,24 @@ DockedPanel {
         }
 
         onReleased: {
-            // cancel long-press timer if it didn't fire
-            var shortClick = false
-            if (longPressTimer.running) {
-                longPressTimer.stop()
-                shortClick = true
-            }    
-            
             var delta = startY - mouse.y
             
-            // Upward swipe: expand a folded player, otherwise show the playlist
+            // Upward swipe: expand a folded player, otherwise show the queue
+            // (without popping any page)
             if (delta > swipeThreshold) {
                 if (miniPlayerPanel.playerState === 0) {
                     miniPlayerPanel.playerState = 2   // - Claude Generated
+                    miniPlayerPanel.stateTouched = true
                 } else {
-                    while (pageStack.depth > 1) {
-                        pageStack.pop(null, PageStackAction.Immediate)
-                    }
-                    applicationWindow.mainPage.showPlaylist()
+                    miniPlayerPanel.showQueue()
                 }
-            } 
-            // A tap on the panel does nothing on purpose: collapsing used to be
+            } else if (pressedOnTitle && Math.abs(delta) < Theme.paddingMedium
+                       && Math.abs(mouse.x - startX) < Theme.paddingMedium) {
+                // tap on the title line: the visible way to the queue
+                miniPlayerPanel.showQueue()
+            }
+            pressedOnTitle = false
+            // A tap elsewhere on the panel does nothing on purpose: collapsing used to be
             // bound to it, which is invisible, easy to trigger by missing a
             // button, and near impossible to undo once collapsed - the free
             // area it needs is exactly what collapsing takes away. The chevron
@@ -169,8 +185,8 @@ DockedPanel {
         }
 
         onCanceled: {
-            if (longPressTimer.running) longPressTimer.stop()
-        }        
+            pressedOnTitle = false
+        }
     }    
 
     // Hintergrundbild: das Artwork des laufenden Tracks, weichgezeichnet.
@@ -178,6 +194,7 @@ DockedPanel {
     BlurBackdrop {
         id: bgImage
         anchors.fill: parent
+        source: miniPlayerPanel.finishedHidden ? "" : mediaController.current_track_image
         dim: 0.35
         fadeOut: false
         z: 0 // Hinter allen anderen Elementen
@@ -245,9 +262,9 @@ DockedPanel {
                     width: Theme.iconSizeSmall
                     height: parent.height
 
-                    // Down while there is still something to fold away, up when
-                    // the panel is at its smallest. - Claude Generated
-                    readonly property bool pointsUp: miniPlayerPanel.playerState === 0
+                    // Down while there is something to fold away (Normal), up
+                    // when a tap unfolds the panel (Mini, Peek). - Claude Generated
+                    readonly property bool pointsUp: miniPlayerPanel.playerState < 2
                     readonly property real thickness: Math.max(2, Math.round(Theme.paddingSmall / 3))
                     readonly property real arm: width / 2
                     readonly property color armColor:
@@ -280,12 +297,19 @@ DockedPanel {
 
                 MouseArea {
                     id: toggleArea
+                    // Bigger than the thin strip it sits on: reaches into the
+                    // column's margin above and a little over the row below
+                    // (that row is declared later and wins where they overlap).
+                    // The strip's own height - and so the layout - is unchanged.
                     anchors.fill: parent
+                    anchors.topMargin: -Theme.paddingSmall
+                    anchors.bottomMargin: -Theme.paddingMedium
                     onClicked: {
-                        // Normal -> Mini -> Peek -> Normal
+                        // Normal <-> Mini; from Peek straight to Normal.
+                        // Peek itself is reached by dragging the panel down.
+                        miniPlayerPanel.stateTouched = true
                         miniPlayerPanel.playerState =
-                            miniPlayerPanel.playerState === 0
-                            ? 2 : miniPlayerPanel.playerState - 1
+                            miniPlayerPanel.playerState === 2 ? 1 : 2
                         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                             console.log("PLAYER: state ->", miniPlayerPanel.playerState)
                     }
@@ -355,14 +379,16 @@ DockedPanel {
 
                     IconButton {
                         id: favButton
-                        icon.source: "image://theme/icon-s-favorite"
+                        // outline vs filled, both at full opacity; the track
+                        // that is playing, not the last one anyone asked about
+                        icon.source: miniPlayerPanel.isFav ? "image://theme/icon-m-favorite-selected"
+                                                           : "image://theme/icon-m-favorite"
                         width: nextButton.width
                         height: nextButton.height
-                        scale: 1.5
                         highlighted: miniPlayerPanel.isFav
-                        opacity: highlighted ? 1.0 : 0.3
+                        enabled: mediaController.track_id !== ""
                         onClicked: {
-                            favManager.setTrackFavoriteInfo(playlistManager.tidalId, !miniPlayerPanel.isFav)
+                            favManager.setTrackFavoriteInfo(mediaController.track_id, !miniPlayerPanel.isFav)
                         }
                     }
                 }
@@ -395,6 +421,13 @@ DockedPanel {
                     width: Math.max(parent.width, implicitWidth)
                     font.pixelSize: Theme.fontSizeMedium
                     font.bold: true
+                    // "Title · Artist"; bound, so a skipped track's metadata
+                    // does not stay behind
+                    text: miniPlayerPanel.finishedHidden || mediaController.current_track_title === ""
+                          ? ""
+                          : mediaController.current_track_title
+                            + (mediaController.current_track_artist !== ""
+                               ? " \u00b7 " + mediaController.current_track_artist : "")
                     horizontalAlignment: needsScrolling ? Text.AlignLeft : Text.AlignHCenter
                     anchors.verticalCenter: parent.verticalCenter
                     wrapMode: Text.NoWrap
@@ -599,6 +632,7 @@ DockedPanel {
 
                 text: {
                     var infoText = ""
+                    var rev = miniPlayerPanel.infoRevision   // re-evaluate when metadata arrives
                     
                     // Sleep Timer hat Priorität
                     if (applicationWindow.remainingSeconds > 0) {
@@ -612,8 +646,9 @@ DockedPanel {
                             // Next Track Info
                             var nextIndex = playlistManager.currentIndex + 1
                             if (nextIndex < playlistManager.totalTracks) {
+                                // pure lookups: no request, no state change
                                 var nextTrackId = playlistManager.requestPlaylistItem(nextIndex)
-                                var nextTrackInfo = cacheManager.getTrackInfo(nextTrackId)
+                                var nextTrackInfo = nextTrackId ? cacheManager.peekTrack(nextTrackId) : null
                                 if (nextTrackInfo) {
                                     infoText += "\n" + qsTr("Next: %1 - %2").arg(nextTrackInfo.artist).arg(nextTrackInfo.title)
                                 }
@@ -634,25 +669,6 @@ DockedPanel {
     Connections {
         target: mediaController
 
-        onPlaybackStateChanged: {
-            if (mediaController.playbackState === Audio.PlayingState) {
-                playButton.icon.source = "image://theme/icon-m-pause"
-            } else {
-                playButton.icon.source = "image://theme/icon-m-play"
-            }
-        }
-
-        /*
-        onCurrentTrack: {
-            mediaTitle.text = track_num + " - " + mediaController.current_track_title
-            + " - "
-            + mediaController.current_track_album
-            + " - "
-            + mediaController.current_track_artist
-            bgImage.source = mediaController.current_track_image
-            //prevButton.enabled = playlistManager.canPrev
-            //nextButton.enabled = playlistManager.canNext
-        }*/
         onPositionChanged: {
             if (!progressSlider.pressed && mediaController.duration > 0) {
                 progressSlider.value = (mediaController.position / mediaController.duration) * 100
@@ -677,9 +693,13 @@ DockedPanel {
     Connections {
         target: mediaController
         onCurrentTrackChanged: {
-            mediaTitle.text = trackInfo.track_num + " - " + trackInfo.title + " - " + trackInfo.album + " - " + trackInfo.artist
-            bgImage.source = trackInfo.image
-            nextButton.enabled = playlistManager.canNext
+            if (miniPlayerPanel.finishedHidden) {
+                // playback resumed after the queue had run out and the player
+                // had folded itself away
+                miniPlayerPanel.finishedHidden = false
+                if (!miniPlayerPanel.stateTouched && miniPlayerPanel.playerState === 0)
+                    miniPlayerPanel.playerState = 2
+            }
             miniPlayerPanel.isFav = favManager.isFavorite(trackInfo.trackid)
         }
     }
@@ -690,8 +710,7 @@ DockedPanel {
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                 console.log("Playlist finished, hide player: " + applicationWindow.settings.hide_player)
             if (applicationWindow.settings.hide_player) {
-                mediaTitle.text = ""
-                bgImage.source = ""
+                miniPlayerPanel.finishedHidden = true
                 // Fold down to the strip instead of closing the panel: hide()
                 // writes `open`, which drops its binding to the login state,
                 // and a closed panel has nothing left to grab. The slider's
@@ -701,18 +720,31 @@ DockedPanel {
                 miniPlayerPanel.playerState = 0
             }
         }
-        onListChanged:
-        {
-            nextButton.enabled = playlistManager.canNext
-            prevButton.enabled = playlistManager.canPrev
+        // next/prev `enabled` are bindings on canNext/canPrev - never assign them
+        onListChanged: {
+            miniPlayerPanel._autoExpand()
+            // ask for the next track's metadata once, for the info label
+            var nextId = playlistManager.requestPlaylistItem(playlistManager.currentIndex + 1)
+            if (nextId)
+                cacheManager.requestTrackOnce(nextId)
         }
+        onCurrentIndexChanged: {
+            var nextId = playlistManager.requestPlaylistItem(playlistManager.currentIndex + 1)
+            if (nextId)
+                cacheManager.requestTrackOnce(nextId)
+        }
+    }
+
+    Connections {
+        target: tidalApi
+        onCacheTrack: miniPlayerPanel.infoRevision++
     }
 
     Connections {
         target: favManager
 
         onUpdateFavorite: {
-            if (id === playlistManager.tidalId)
+            if (String(id) === String(mediaController.track_id))
                 isFav = status
         }
     }

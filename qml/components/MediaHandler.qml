@@ -36,13 +36,27 @@ Item {
     DualAudioManager {
         id: dualAudioManager
         preloadingEnabled: mediaHandler.preloadingEnabled
-        crossfadeMode: applicationWindow.settings.crossfadeMode || 1  // Default: Timer Fade
+        // 0 ("None") is a valid choice: only an unset value falls back to 1, the timer fade
+        crossfadeMode: applicationWindow.settings.crossfadeMode !== undefined ? applicationWindow.settings.crossfadeMode : 1
         crossfadeTimeMs: applicationWindow.settings.crossfadeTimeMs || 1000  // Default: 1 second
         playerVolume: player_volume
         trackVolume: track_volume
         
         onPositionChanged: {
             mediaHandler.mediaPositionChanged()
+
+            // the stream really plays (moves): earlier failures are history
+            if (position > 1000 && (failureSkips > 0 || failureRetries > 0)) {
+                failureSkips = 0
+                failureRetries = 0
+            }
+
+            // MPRIS clients poll the position; about once a second (or after a
+            // seek/new track) is enough. - Claude Generated
+            if (Math.abs(position - mediaHandler.lastMprisPosition) >= 1000) {
+                mediaHandler.lastMprisPosition = position
+                mprisPlayer.position = position
+            }
 
             // Debug every 30 seconds to avoid spam (position is in ms)
             if (settings.debugLevel >= 2) {
@@ -65,8 +79,10 @@ Item {
         }
         
         onDurationChanged: {
+            // track_duration is in seconds everywhere (cache, statistics,
+            // MPRIS length below); the player's duration is in milliseconds.
             if (duration > 0) {
-                track_duration = duration
+                track_duration = Math.round(duration / 1000)
             }
             mediaHandler.mediaDurationChanged()
         }
@@ -76,6 +92,8 @@ Item {
             
             // Update MPRIS status based on playback state
             if (state === Audio.PlayingState) {
+                // (the failure counters reset only once the position moves: PlayingState also
+                // arrives at play(), before the stream could have failed)
                 mprisPlayer.playbackStatus = Mpris.Playing
             } else if (state === Audio.PausedState) {
                 mprisPlayer.playbackStatus = Mpris.Paused
@@ -109,8 +127,9 @@ Item {
             }
             // No next track available right now. If a collection is still
             // being loaded from the backend, defer the decision until the
-            // batch arrives - otherwise we would prematurely declare the
-            // playlist finished while more tracks are on the wire.
+            // batch arrives (or the load fails / times out) - otherwise we
+            // would prematurely declare the playlist finished while more
+            // tracks are on the wire.
             if (playlistManager.isLoadingCollection) {
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                     console.log("MediaHandler: Track ended while collection still loading - deferring next-track decision")
@@ -123,12 +142,15 @@ Item {
         }
         
         onPlayerError: {
-            console.error("MediaHandler: Playback error:", error, "timestamp:", Date.now())
+            console.error("MediaHandler: Playback error:", maskUrl(error), "timestamp:", Date.now())
             mprisPlayer.playbackStatus = Mpris.Stopped
 
-            // Handle URL expiry (403 Forbidden) - retry with fresh URL from API
+            // Handle URL expiry (403 Forbidden) - retry with fresh URL from API,
+            // at most twice per failure series
             var errorStr = String(error)
-            if (errorStr.indexOf("Forbidden") !== -1 || errorStr.indexOf("403") !== -1) {
+            if ((errorStr.indexOf("Forbidden") !== -1 || errorStr.indexOf("403") !== -1)
+                    && failureRetries < 2) {
+                failureRetries++
                 if (applicationWindow.settings.debugLevel >= 1) {
                     console.log("MediaHandler: URL expired (403) - retrying with fresh URL from API")
                 }
@@ -139,15 +161,18 @@ Item {
                 dualAudioManager.clearPlaylist()
 
                 // Get current track ID and retry via API
-                var currentTrack = playlistManager.currentTrackIndex()
-                if (currentTrack >= 0) {
-                    var trackId = playlistManager.requestPlaylistItem(currentTrack)
-                    if (trackId && trackId > 0) {
-                        // Request fresh URL from API
-                        tidalApi.playTrackId(trackId)
-                    }
+                var trackId = playlistManager.currentId()
+                if (trackId && trackId > 0) {
+                    // Request fresh URL from API
+                    tidalApi.playTrackId(trackId)
                 }
+                return
             }
+
+            // Any other error (or a 403 that keeps coming): the player is
+            // Stopped now, which no longer counts as "track finished" - skip
+            // on explicitly, with a cap so a dead connection cannot loop.
+            skipAfterFailure("player error")
         }
         
         onTrackInfoChanged: {
@@ -172,25 +197,99 @@ Item {
     // - Claude Generated
     property double suppressAutoNextUntil: 0
 
+    // A manual track change: ignore a spurious trackFinished for a moment,
+    // drop a pending "advance when the collection arrives", and start the
+    // failure count anew. - Claude Generated
     function suppressAutoNext() {
         suppressAutoNextUntil = Date.now() + 200
+        deferredNextConnections.target = null
+        failureSkips = 0
+        failureRetries = 0
+    }
+
+    // Playback failures in a row (unavailable track, player error) that were
+    // answered with "next track". Reset when something plays or by the user.
+    property int failureSkips: 0
+    property int failureRetries: 0
+    readonly property int maxFailureSkips: 3
+    property real lastMprisPosition: -10000
+
+    // Strips the query string (tokens, signatures) from a stream URL, or from
+    // any text that contains one, before it is logged. - Claude Generated
+    function maskUrl(url) {
+        if (url === undefined || url === null)
+            return "NULL"
+        return String(url).replace(/\?[^\s"']*/g, "?***")
+    }
+
+    function clearTrackMetadata() {
+        track_id = ""
+        track_name = ""
+        album_name = ""
+        artist_name = ""
+        artwork_url = ""
+        track_duration = 0
+    }
+
+    // The requested track cannot be played. Moves on to the next one, at most
+    // maxFailureSkips times in a row; the old track's metadata does not stay
+    // behind. - Claude Generated
+    function skipAfterFailure(reason) {
+        resetPreloadState()
+        expectingCrossfadeResponse = false
+        clearTrackMetadata()
+        if (failureSkips >= maxFailureSkips) {
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: giving up after", failureSkips, "failed tracks in a row (" + reason + ")")
+            dualAudioManager.stop()
+            return
+        }
+        failureSkips++
+        if (playlistManager.canNext) {
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: skipping unplayable track (" + reason + "), skip", failureSkips)
+            playlistManager.nextTrack()
+            updateTrackInfoFromPlaylist()
+        } else {
+            dualAudioManager.stop()
+            playlistManager.playlistFinished()
+        }
     }
 
     // When a track ends while a collection is still being fetched we
     // attach to playlistManager.listChanged via this Connections object
     // and retry the advance once new tracks arrive.
+    function resolveDeferred() {
+        if (deferredNextConnections.target === null)
+            return
+        if (playlistManager.canNext) {
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: Deferred advance - tracks arrived, advancing")
+            deferredNextConnections.target = null
+            playlistManager.nextTrack()
+        } else if (!playlistManager.isLoadingCollection) {
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: Deferred advance - load done, no next track")
+            deferredNextConnections.target = null
+            playlistManager.playlistFinished()
+        }
+    }
+
     Connections {
         id: deferredNextConnections
         target: null
-        onListChanged: {
-            if (playlistManager.canNext) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("MediaHandler: Deferred advance - tracks arrived, advancing")
-                deferredNextConnections.target = null
-                playlistManager.nextTrack()
-            } else if (!playlistManager.isLoadingCollection) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("MediaHandler: Deferred advance - load done, no next track")
+        onListChanged: mediaHandler.resolveDeferred()
+        // a failed or abandoned load ends without any list change
+        onIsLoadingCollectionChanged: mediaHandler.resolveDeferred()
+    }
+
+    // Nothing waits forever: if neither tracks nor a failure arrive, finish.
+    Timer {
+        interval: 30000
+        repeat: false
+        running: deferredNextConnections.target !== null
+        onTriggered: {
+            if (deferredNextConnections.target !== null) {
                 deferredNextConnections.target = null
                 playlistManager.playlistFinished()
             }
@@ -200,7 +299,20 @@ Item {
     // Compatibility properties for existing code
     readonly property real position: dualAudioManager.activePlayer ? dualAudioManager.activePlayer.position : 0
     readonly property real duration: dualAudioManager.activePlayer ? dualAudioManager.activePlayer.duration : 0
-    property real volume: dualAudioManager.activePlayer ? dualAudioManager.activePlayer.volume : 0
+    // Master output volume, 0..1. A plain property on purpose: writing it
+    // (also from the sleep timer's fade) goes through onVolumeChanged to
+    // player_volume -> DualAudioManager.applyVolumes() and so reaches the
+    // Audio elements; it used to be a binding that the first write dropped
+    // without changing any sound. - Claude Generated
+    property real volume: 1.0
+    onVolumeChanged: {
+        var v = Math.max(0, Math.min(1, volume))
+        if (v !== player_volume)
+            player_volume = v
+    }
+    function setVolume(v) {
+        volume = v
+    }
     readonly property int playbackState: dualAudioManager.activePlayer ? dualAudioManager.activePlayer.playbackState : Audio.StoppedState
     readonly property int status: dualAudioManager.activePlayer ? dualAudioManager.activePlayer.status : Audio.UnknownStatus
     readonly property string source: dualAudioManager.currentTrackUrl
@@ -326,19 +438,34 @@ Item {
             playlistManager.previousTrackClicked()
         }
 
+        // MPRIS sends microseconds, the player works in milliseconds.
+        // Seek's offset is relative to the current position.
         onSeekRequested: {
-            var newPos = position + (offset / 1000000)  // Convert microseconds
-            if (newPos >= 0 && newPos <= duration) {
+            var newPos = mediaHandler.position + (offset / 1000)
+            if (newPos < 0)
+                newPos = 0
+            if (newPos <= mediaHandler.duration) {
                 dualAudioManager.seek(newPos)
             }
         }
 
         onSetPositionRequested: {
-            var seekPos = position / 1000000  // Convert microseconds to milliseconds
-            if (seekPos >= 0 && seekPos <= duration) {
+            var seekPos = position / 1000
+            if (seekPos >= 0 && seekPos <= mediaHandler.duration) {
                 dualAudioManager.seek(seekPos)
             }
         }
+    }
+
+    // Forget what was playing (logout): the player, the cover and the lock screen show nothing of the old account.
+    function clearTrackInfo() {
+        track_id = ""
+        track_name = ""
+        album_name = ""
+        artist_name = ""
+        artwork_url = ""
+        track_duration = 0
+        mprisPlayer.metaData.length = 0
     }
 
     // Update MPRIS metadata when track properties change
@@ -366,6 +493,8 @@ Item {
 
     onPlayer_volumeChanged: {
         dualAudioManager.playerVolume = player_volume
+        if (volume !== player_volume)
+            volume = player_volume
     }
 
     onTrack_volumeChanged: {
@@ -392,8 +521,7 @@ Item {
     function setSource(url) {
         if (applicationWindow.settings.debugLevel >= 1) {
             if (url) {
-                var safeUrl = url.indexOf('token') !== -1 ? url.split('?')[0] + "?token=***" : url
-                console.log("MediaHandler: Setting source:", safeUrl.substring(0, 80) + "...")
+                console.log("MediaHandler: Setting source:", maskUrl(url))
             } else {
                 console.log("MediaHandler: Setting source: NULL")
             }
@@ -406,14 +534,16 @@ Item {
         if (applicationWindow.settings.debugLevel >= 1) {
             if (settings.debugLevel >= 2) {
                 if (url) {
-                    var safeUrl = url.indexOf('token') !== -1 ? url.split('?')[0] + "?token=***" : url
-                    console.log("MEDIA: Playing URL:", safeUrl.substring(0, 80) + "... - preloading:", preloadingEnabled)
+                    console.log("MEDIA: Playing URL:", maskUrl(url), "- preloading:", preloadingEnabled)
                 } else {
                     console.log("MEDIA: Playing URL: NULL - preloading:", preloadingEnabled)
                 }
             }
         }
-        suppressAutoNext()
+        // not suppressAutoNext(): a URL that arrived must not reset the
+        // failure count (a player error right after it would then loop)
+        suppressAutoNextUntil = Date.now() + 200
+        deferredNextConnections.target = null
         setSource(url)
         play()
         
@@ -502,7 +632,7 @@ Item {
         }
         
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-            console.log("MediaHandler: Starting preload in DualAudioManager:", url)
+            console.log("MediaHandler: Starting preload in DualAudioManager:", maskUrl(url))
         nextTrackUrl = url
         
         // Use DualAudioManager's preload functionality
@@ -528,14 +658,8 @@ Item {
             return
         }
         
-        if (applicationWindow.settings.debugLevel >= 3) {
-            console.log("MediaHandler: Starting crossfade in DualAudioManager:", url, "for track", trackId)
-        } else if (applicationWindow.settings.debugLevel >= 1) {
-            var urlString = url.toString()
-            var hasToken = urlString.indexOf('token') !== -1
-            var safeUrl = hasToken ? urlString.split('?')[0] + "?token=***" : urlString
-            console.log("MediaHandler: Starting crossfade in DualAudioManager:", safeUrl, "for track", trackId)
-        }
+        if (applicationWindow.settings.debugLevel >= 1)
+            console.log("MediaHandler: Starting crossfade in DualAudioManager:", maskUrl(url), "for track", trackId)
         
         // Set track ID immediately for proper track info display
         dualAudioManager.currentTrackId = trackId
@@ -577,7 +701,7 @@ Item {
         
         // Priority: playlist track ID, fallback to crossfade track ID
         if (playlistManager.currentIndex >= 0) {
-            var playlistTrackId = playlistManager.requestPlaylistItem(playlistManager.currentIndex)
+            var playlistTrackId = playlistManager.currentId()
             if (playlistTrackId) {
                 trackId = playlistTrackId
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
@@ -645,12 +769,31 @@ Item {
             if (track_info && String(track_info.trackid) === String(track_id) && !track_name)
                 updateTrackInfoFromPlaylist()
         }
+        onPlaybackFailed: {
+            var failed = String(trackId)
+            var current = String(playlistManager.currentId())
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: playback failed for track", failed, "current:", current, "-", message)
+            if (failed !== current) {
+                // a preload (or a reply for a track that is no longer the
+                // current one) failed: forget the expectation, keep playing
+                if (failed === String(nextTrackId))
+                    resetPreloadState()
+                if (failed === String(crossfadeTrackId))
+                    expectingCrossfadeResponse = false
+                return
+            }
+            // the requested track itself - with preloading on this is the
+            // crossfade request, otherwise the plain play request
+            skipAfterFailure("unavailable")
+        }
+
         onPreloadUrlReady: {
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                 console.log("MediaHandler: Preload URL ready - expecting:", expectingPreloadResponse, "trackId:", trackId, "nextTrackId:", nextTrackId)
             if (expectingPreloadResponse && trackId.toString() === nextTrackId.toString()) {
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("MediaHandler: Received preload URL for track", trackId, "URL:", url)
+                    console.log("MediaHandler: Received preload URL for track", trackId, "URL:", maskUrl(url))
                 setPreloadUrl(url)
                 expectingPreloadResponse = false
             } else {
@@ -664,14 +807,8 @@ Item {
                 console.log("MediaHandler: Crossfade URL ready - expecting:", expectingCrossfadeResponse, "trackId:", trackId, "crossfadeTrackId:", crossfadeTrackId)
             }
             if (expectingCrossfadeResponse && trackId.toString() === crossfadeTrackId.toString()) {
-                if (applicationWindow.settings.debugLevel >= 3) {
-                    console.log("MediaHandler: Received crossfade URL for track", trackId, "URL:", url)
-                } else if (applicationWindow.settings.debugLevel >= 1) {
-                    var urlString = url.toString()
-                    var hasToken = urlString.indexOf('token') !== -1
-                    var safeUrl = hasToken ? urlString.split('?')[0] + "?token=***" : urlString
-                    console.log("MediaHandler: Received crossfade URL for track", trackId, "URL:", safeUrl)
-                }
+                if (applicationWindow.settings.debugLevel >= 1)
+                    console.log("MediaHandler: Received crossfade URL for track", trackId, "URL:", maskUrl(url))
                 setCrossfadeUrl(url, trackId)
                 expectingCrossfadeResponse = false
             } else {

@@ -245,12 +245,13 @@ id: root
         var batch = cleanupQueue.shift()
         var now = Date.now()
         var expiredKeys = []
+        var keep = batch.type === 'tracks' ? protectedTrackIds() : ({})
         
         // Check which keys are expired
         for (var i = 0; i < batch.keys.length; i++) {
             var key = batch.keys[i]
             var item = batch.cache[key]
-            if (item && (now - item.timestamp) > maxCacheAge) {
+            if (item && (now - item.timestamp) > maxCacheAge && !keep[String(key)]) {
                 expiredKeys.push(key)
             }
         }
@@ -295,6 +296,17 @@ id: root
         // Log initial cache stats
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log("TidalCache initialized with lazy DB loading + LRU, max size per type:", maxCacheSize)
+    }
+
+    // Pending batch writes (up to batchTimeout old) would be lost on exit.
+    // - Claude Generated
+    Component.onDestruction: {
+        batchWriteTimer.stop()
+        var guard = 0
+        while (pendingWrites.length > 0 && guard < 100 && !batchWriteInProgress) {
+            processBatchWrites()
+            guard++
+        }
     }
 
     // Verbindungen zu den Python-Signalen
@@ -417,19 +429,19 @@ id: root
     }
 
     function addSearchTrack(id) {
-        if (!searchResults.tracks.includes(id)) {
+        if (searchResults.tracks.indexOf(id) < 0) {
             searchResults.tracks.push(id)
         }
     }
 
     function addSearchAlbum(id) {
-        if (!searchResults.albums.includes(id)) {
+        if (searchResults.albums.indexOf(id) < 0) {
             searchResults.albums.push(id)
         }
     }
 
     function addSearchArtist(id) {
-        if (!searchResults.artists.includes(id)) {
+        if (searchResults.artists.indexOf(id) < 0) {
             searchResults.artists.push(id)
         }
     }
@@ -464,6 +476,58 @@ id: root
     // zurueck und wird ueber die Connections unten gespeichert); ein
     // abgelaufener Eintrag wird sofort geliefert und im Hintergrund
     // aufgefrischt. - Claude Generated
+    // Read-only lookup for bulk work (queue statistics): memory, then one
+    // indexed DB read; an id that is in neither is remembered as a miss so the
+    // next pass does not hit the database for it again. Never requests.
+    // - Claude Generated
+    property var trackMisses: ({})
+    property var trackAsked: ({})        // ids requested from the backend this session
+
+    function peekTrack(id) {
+        var key = String(id)
+        var cached = trackCache[key] || null
+        if (cached)
+            return cached
+        if (trackMisses[key])
+            return null
+        var loaded = loadFromDb('tracks', trackCache, trackAccessOrder, key)
+        if (!loaded)
+            trackMisses[key] = true
+        return loaded
+    }
+
+    // Ask the backend for a track at most once per session. True if a
+    // request went out now.
+    function requestTrackOnce(id) {
+        var key = String(id)
+        if (trackAsked[key] || peekTrack(key))
+            return false
+        trackAsked[key] = true
+        tidalApi.requestTrackInfo(id)
+        return true
+    }
+
+    // Ids of the queue and of the saved `_current` queue: their cached
+    // metadata must survive pruning. Returns an id -> true object.
+    function protectedTrackIds() {
+        var set = ({})
+        var i
+        try {
+            var q = playlistManager.playlist
+            for (i = 0; i < q.length; i++)
+                set[String(q[i])] = true
+            var saved = playlistStorage.getEntry("_current")
+            if (saved) {
+                for (i = 0; i < saved.tracks.length; i++)
+                    set[String(saved.tracks[i])] = true
+            }
+        } catch (e) {
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("CACHE: could not collect queue ids:", e)
+        }
+        return set
+    }
+
     function getTrackInfo(id) {
         var cached = getTrack(id)
         if (!cached || Date.now() - cached.timestamp >= maxCacheAge)
@@ -553,8 +617,18 @@ id: root
         if (!db)
             return
         var cutoff = Date.now() - maxCacheAge
+        // Tracks of the current and the saved queue stay, however old.
+        var keep = protectedTrackIds()
+        var keepList = []
+        for (var k in keep) {
+            if (/^[A-Za-z0-9_-]+$/.test(k))
+                keepList.push("'" + k + "'")
+        }
+        var tracksSql = 'DELETE FROM tracks WHERE timestamp < ?'
+        if (keepList.length > 0)
+            tracksSql += ' AND id NOT IN (' + keepList.join(',') + ')'
         db.transaction(function(tx) {
-            tx.executeSql('DELETE FROM tracks WHERE timestamp < ?', [cutoff])
+            tx.executeSql(tracksSql, [cutoff])
             tx.executeSql('DELETE FROM albums WHERE timestamp < ?', [cutoff])
             tx.executeSql('DELETE FROM artists WHERE timestamp < ?', [cutoff])
             tx.executeSql('DELETE FROM playlists WHERE timestamp < ?', [cutoff])
@@ -566,6 +640,7 @@ id: root
 
     // Cache-Speicherfunktionen - Now with Database Batching
     function saveTrackToCache(trackData) {
+        delete trackMisses[String(trackData.trackid)]
         // PERFORMANCE: Use LRU cache instead of unlimited growth
         addToLRU(trackCache, trackAccessOrder, trackData.trackid, trackData)
         
@@ -706,6 +781,8 @@ id: root
     function clearCache() {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log("clearing cache.")
+        trackAsked = ({})        // after a logout everything may be asked for again
+        trackMisses = ({})
         db.transaction(function(tx) {
             tx.executeSql('DELETE FROM tracks')
             tx.executeSql('DELETE FROM albums')

@@ -6,7 +6,6 @@ CoverBackground {
 
     property bool isPlaying: coverImage.source != ""
     property var application
-    property var home
     Image {
         id: defaultLogo
         visible: !isPlaying
@@ -148,9 +147,10 @@ CoverBackground {
             id: playpause
             iconSource: "image://theme/icon-cover-play"
             onTriggered: {
-                if (mediaController.playbackState === 1) {
+                // playing -> pause; paused AND stopped -> play
+                if (mediaController.isPlaying) {
                     mediaController.pause()
-                } else if(mediaController.playbackState === 2) {
+                } else {
                     mediaController.play()
                 }
             }
@@ -170,26 +170,15 @@ CoverBackground {
         enabled: !isPlaying
 
 
+        // Bring the app to the front and show the queue; the start page's
+        // other tabs cannot be reached from here without a reference to the
+        // page, which the window does not hand to the cover.
         CoverAction {
-            iconSource: "image://theme/icon-m-home"  // Icon für Playlists
+            iconSource: "image://theme/icon-m-media-playlists"
             onTriggered: {
                 application.activate()
-                home.currentIndex = 0  // Playlists Tab
-            }
-        }
-
-        CoverAction {
-            iconSource: "image://theme/icon-m-search"
-            onTriggered: {
-                application.activate()
-                home.currentIndex = 1  // Search Tab
-            }
-        }
-        CoverAction {
-            iconSource: "image://theme/icon-m-media-playlists"  // Icon für Current
-            onTriggered: {
-                application.activate()
-                home.currentIndex = 2  // Current Tab
+                if (application.mainPage)
+                    application.mainPage.showPlaylist()
             }
         }
     }
@@ -242,10 +231,9 @@ CoverBackground {
     Connections {
         target: mediaController
         onPlaybackStateChanged: {
-            if(mediaController.playbackState === 1)
-                playpause.iconSource = "image://theme/icon-cover-pause"
-            else if(mediaController.playbackState === 2)
-                playpause.iconSource = "image://theme/icon-cover-play"
+            playpause.iconSource = mediaController.isPlaying
+                    ? "image://theme/icon-cover-pause"
+                    : "image://theme/icon-cover-play"
         }
     }
 }

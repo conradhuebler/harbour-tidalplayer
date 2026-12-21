@@ -6,11 +6,17 @@ Item {
 
     // Properties (gleiche Interface wie aktueller PlaylistManager)
     property int currentIndex: -1
+    // These are bindings and must stay that way: never assign them. Every
+    // mutation of `playlist` below goes through a new array, so the bindings
+    // re-evaluate (push/splice on the existing array would not notify).
+    // - Claude Generated
     property bool canNext: playlist.length > 0 && currentIndex < playlist.length - 1
     property bool canPrev: currentIndex > 0
     property int size: playlist.length
     property int current_track: -1
-    property int tidalId: 0
+    // Id of the track the queue points at (currentIndex). Maintained by
+    // _syncTidalId() only - requestPlaylistItem() no longer moves it.
+    property var tidalId: 0
     property bool skipTrack: false
 
     // True while a collection (album/playlist/mix/...) is being fetched
@@ -21,6 +27,7 @@ Item {
     
     // Playlist statistics - Claude Generated
     property int totalTracks: playlist.length
+    property int _statsPending: 0       // queue entries without cached metadata
     property int totalDurationSeconds: 0
     property string totalDurationFormatted: "00:00"
     property int currentTrackPosition: currentIndex + 1  // 1-based for UI
@@ -73,15 +80,27 @@ Item {
     }
 
     // Private Methods
+    // playlistFinished() is no longer emitted from here: a list change while
+    // the last track is current ("play now" on an empty queue, removing an
+    // earlier entry) is not the end of playback. MediaHandler emits it when
+    // the last track really ends. - Claude Generated
     function _notifyPlaylistState() {
-        var isLastTrack = currentIndex >= playlist.length - 1
-        size = playlist.length
-        
-        if (isLastTrack && playlist.length > 0) {
-            playlistFinished()
-        }
-        
+        _syncTidalId()
         listChanged()
+    }
+
+    function _syncTidalId() {
+        tidalId = (currentIndex >= 0 && currentIndex < playlist.length) ? playlist[currentIndex] : 0
+    }
+
+    onCurrentIndexChanged: _syncTidalId()
+
+    // A queue that is replaced by anything other than loading a saved
+    // playlist no longer belongs to that playlist: position updates must not
+    // be written into it any more. Call this BEFORE touching currentIndex.
+    function _detachFromSavedPlaylist() {
+        if (playlistStorage.playlistTitle !== "_current")
+            playlistStorage.playlistTitle = "_current"
     }
 
     // Emits exactly one playback-triggering signal (currentTrackChanged).
@@ -115,10 +134,9 @@ Item {
         }
         
         if (trackId) {
-            playlist.push(trackId)
+            playlist = playlist.concat([trackId])
             updatePlaylistStatistics()
             _notifyPlaylistState()
-            canNext = true
         }
         return true
     }
@@ -127,8 +145,7 @@ Item {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log('PlaylistManager.appendTrackSilent', trackId)
         if (trackId) {
-            playlist.push(trackId)
-            canNext = true
+            playlist = playlist.concat([trackId])
         }
     }
 
@@ -140,7 +157,6 @@ Item {
             playlist = playlist.concat(trackIds)
             updatePlaylistStatistics()
             _notifyPlaylistState()
-            canNext = playlist.length > 0 && currentIndex < playlist.length - 1
         }
     }
 
@@ -156,7 +172,6 @@ Item {
         playlist = head.concat(trackIds).concat(tail)
         updatePlaylistStatistics()
         _notifyPlaylistState()
-        canNext = playlist.length > 0 && currentIndex < playlist.length - 1
     }
 
     function insertTrack(trackId) {
@@ -164,7 +179,9 @@ Item {
             console.log('PlaylistManager.insertTrack', trackId)
         if (trackId) {
             var insertPos = Math.max(0, currentIndex + 1)
-            playlist.splice(insertPos, 0, trackId)
+            var withTrack = playlist.slice()
+            withTrack.splice(insertPos, 0, trackId)
+            playlist = withTrack
             updatePlaylistStatistics()
             _notifyPlaylistState()
             _notifyCurrentTrack()
@@ -177,7 +194,9 @@ Item {
         if (trackId) {
             var index = playlist.indexOf(trackId)
             if (index >= 0) {
-                playlist.splice(index, 1)
+                var without = playlist.slice()
+                without.splice(index, 1)
+                playlist = without
                 
                 // Adjust currentIndex if necessary
                 if (index < currentIndex) {
@@ -211,11 +230,11 @@ Item {
         // Get the track ID being moved
         var trackId = playlist[fromIndex]
         
-        // Remove from original position
-        playlist.splice(fromIndex, 1)
-        
-        // Insert at new position
-        playlist.splice(toIndex, 0, trackId)
+        // Remove from original position, insert at the new one
+        var moved = playlist.slice()
+        moved.splice(fromIndex, 1)
+        moved.splice(toIndex, 0, trackId)
+        playlist = moved
         
         // Adjust currentIndex if the currently playing track was moved
         if (currentIndex === fromIndex) {
@@ -251,7 +270,9 @@ Item {
         if (trackId) {
             mediaController.suppressAutoNext()
             var insertPos = Math.max(0, currentIndex + 1)
-            playlist.splice(insertPos, 0, trackId)
+            var queued = playlist.slice()
+            queued.splice(insertPos, 0, trackId)
+            playlist = queued
             currentIndex = insertPos
             updatePlaylistStatistics()
             _notifyPlaylistState()
@@ -313,14 +334,14 @@ Item {
     function clearPlayList() {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
             console.log('Clear list invoked')
+        // Only clears. It used to reload the saved `_current` queue after a
+        // device playlist had been loaded, which brought the old queue back
+        // after "Clear queue" and after logout. - Claude Generated
+        _detachFromSavedPlaylist()
         currentIndex = -1
         playlist = []
         clearList()
         _notifyPlaylistState()
-        
-        if (playlistStorage.playlistTitle !== '_current') {
-            playlistStorage.loadCurrentPlaylistState()
-        }
     }
 
     function forceClearPlayList() {
@@ -337,18 +358,19 @@ Item {
         return playlist.length
     }
 
+    // Pure lookup: it no longer moves tidalId (the "current" track id) as a
+    // side effect - preload, the info label and "Remove from queue" all call
+    // this for tracks that are not the playing one. - Claude Generated
     function requestPlaylistItem(index) {
-        try {
-            index = parseInt(index)
-            if (index >= 0 && index < playlist.length) {
-                tidalId = playlist[index]
-                return playlist[index]
-            }
-        } catch (e) {
-            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                console.log('Invalid index:', index)
-        }
+        index = parseInt(index)
+        if (index >= 0 && index < playlist.length)
+            return playlist[index]
         return 0
+    }
+
+    // Id of the track the queue points at, or 0.
+    function currentId() {
+        return requestPlaylistItem(currentIndex)
     }
 
     function currentTrackIndex() {
@@ -433,7 +455,16 @@ Item {
             console.log("PlaylistManager._loadCollection", kind, id, "mode=" + mode)
         }
         isLoadingCollection = true
+        loadingWatchdog.restart()
         tidalApi.loadCollection(kind, id, mode)
+    }
+
+    // Safety net: if the backend never answers, do not stay "loading" forever.
+    Timer {
+        id: loadingWatchdog
+        interval: 60000
+        repeat: false
+        onTriggered: root.isLoadingCollection = false
     }
 
     // Apply a batch payload received from the backend (via TidalApi's
@@ -448,8 +479,11 @@ Item {
                         "count=" + trackIds.length,
                         "start=" + payload.start_track_id)
         }
-        if (trackIds.length === 0) {
+        // A failed load must not leave isLoadingCollection set (MediaHandler
+        // would wait for tracks that never come) and must not touch the queue.
+        if (payload.failed === true || trackIds.length === 0) {
             isLoadingCollection = false
+            loadingWatchdog.stop()
             return
         }
         var mode = payload.mode || "replace"
@@ -482,6 +516,7 @@ Item {
         }
 
         isLoadingCollection = false
+        loadingWatchdog.stop()
     }
 
     // Atomic replace: clear queue, swap in tracks, jump to startIdx. The
@@ -490,6 +525,8 @@ Item {
     // final state instead of three (clear + append + jump) like a naive
     // sequence of forceClearPlayList + appendTracksBatch + playPosition.
     function _replaceWithTracks(trackIds, startIdx) {
+        mediaController.suppressAutoNext()   // drops a pending deferred advance
+        _detachFromSavedPlaylist()
         currentIndex = -1
         playlist = trackIds.slice()
         clearList()
@@ -498,10 +535,39 @@ Item {
         playPosition(startIdx)
     }
 
+    // Replace the whole queue with `trackIds` in one step and start `position`
+    // (-1: do not start). For loading a saved device playlist: no per-track
+    // calls and no authentication check - playing a track checks the login
+    // itself. The caller sets playlistStorage.playlistTitle before. - Claude Generated
+    function loadTrackIdsReplacing(trackIds, position) {
+        var ids = trackIds ? trackIds.slice() : []
+        currentIndex = -1
+        playlist = ids
+        clearList()
+        updatePlaylistStatistics()
+        _notifyPlaylistState()
+        position = parseInt(position)
+        if (position >= 0 && position < ids.length)
+            playPosition(position)
+    }
+
+    // Restore a saved queue at startup: no clearList() (that blanked the
+    // saved `_current` row before the restored queue had been saved again)
+    // and no playback. - Claude Generated
+    function restoreQueue(trackIds, position) {
+        var ids = trackIds ? trackIds.slice() : []
+        playlist = ids
+        updatePlaylistStatistics()
+        position = parseInt(position)
+        currentIndex = (position >= 0 && position < ids.length) ? position : (ids.length > 0 ? 0 : -1)
+        _notifyPlaylistState()
+    }
+
     // --- single track ---
     function replaceWithTrack(trackId) {
         if (!isAuthenticated() || !trackId) return
         doFeedback()
+        _detachFromSavedPlaylist()
         forceClearPlayList()
         appendTrack(trackId)
         playPosition(0)
@@ -590,10 +656,6 @@ Item {
                 }
                 currentIndex = i
                 
-                // Trigger UI updates
-                canNext = (i < playlist.length - 1)
-                canPrev = (i > 0)
-                
                 if (settings.debugLevel >= 1) {
                     console.log("PLAYLIST: Sync complete - canNext:", canNext, "canPrev:", canPrev)
                 }
@@ -617,26 +679,52 @@ Item {
     }
     
     // Calculate total playlist duration - Claude Generated
+    // Works on what is cached (memory, then one indexed DB read per id, misses
+    // are remembered) and never requests anything per call. Entries without
+    // metadata are asked for at most once per session and at most 25 per pass;
+    // every arriving track re-runs the pass through statsTimer.
     function updatePlaylistStatistics() {
-        totalTracks = playlist.length
         var totalSeconds = 0
-        
+        var missing = 0
+        var asked = 0
+
         for (var i = 0; i < playlist.length; i++) {
             var trackId = playlist[i]
-            var trackInfo = cacheManager.getTrackInfo(trackId)
-            if (trackInfo && trackInfo.duration) {
-                totalSeconds += trackInfo.duration
+            var trackInfo = cacheManager.peekTrack(trackId)
+            if (trackInfo) {
+                if (trackInfo.duration)
+                    totalSeconds += trackInfo.duration
+            } else {
+                missing++
+                if (asked < 25 && cacheManager.requestTrackOnce(trackId))
+                    asked++
             }
         }
-        
+
+        _statsPending = missing
         totalDurationSeconds = totalSeconds
         totalDurationFormatted = formatDuration(totalSeconds)
-        
+
         if (settings.debugLevel >= 2) {
-            console.log("PLAYLIST: Statistics updated - tracks:", totalTracks, "duration:", totalDurationFormatted)
+            console.log("PLAYLIST: Statistics updated - tracks:", totalTracks, "duration:", totalDurationFormatted, "missing:", missing)
         }
     }
-    
+
+    Timer {
+        id: statsTimer
+        interval: 500
+        repeat: false
+        onTriggered: updatePlaylistStatistics()
+    }
+
+    Connections {
+        target: tidalApi
+        onCacheTrack: {
+            if (root._statsPending > 0)
+                statsTimer.restart()
+        }
+    }
+
     // Format duration in MM:SS or HH:MM:SS
     function formatDuration(seconds) {
         if (isNaN(seconds) || seconds < 0) return "00:00"

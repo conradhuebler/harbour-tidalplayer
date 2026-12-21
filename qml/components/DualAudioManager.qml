@@ -15,14 +15,36 @@ Item {
     property int crossfadeMode: 1  // Default: Timer Fade
     property int crossfadeTimeMs: 2000  // Configurable fade time (reduced from 3500ms)
 
-    // Volume control - separate normal vs crossfade volume
+    // Volume control. Each player's volume is computed in one place,
+    // applyVolumes(), from (active?, crossfade override, normalVolume). Nothing
+    // else writes Audio.volume and nothing binds it, so no write can drop a
+    // binding. - Claude Generated
     property real normalVolume: playerVolume * trackVolume
-    property real player1Volume: player1Active ? normalVolume : 0.0
-    property real player2Volume: !player1Active ? normalVolume : 0.0
 
     // Crossfade volume overrides (set during crossfade)
     property real player1CrossfadeVolume: -1  // -1 means use normal volume
     property real player2CrossfadeVolume: -1  // -1 means use normal volume
+
+    onNormalVolumeChanged: applyVolumes()
+    onPlayer1ActiveChanged: applyVolumes()
+
+    function targetVolume(player) {
+        var override = (player === audioPlayer1) ? player1CrossfadeVolume : player2CrossfadeVolume
+        if (override >= 0)
+            return override
+        // from player1Active itself: player.isActive is a binding to it and may not have updated yet
+        // when this runs from onPlayer1ActiveChanged
+        return ((player === audioPlayer1) === player1Active) ? normalVolume : 0.0
+    }
+
+    function applyVolumes() {
+        var v1 = targetVolume(audioPlayer1)
+        var v2 = targetVolume(audioPlayer2)
+        if (audioPlayer1.volume !== v1) audioPlayer1.volume = v1
+        if (audioPlayer2.volume !== v2) audioPlayer2.volume = v2
+    }
+
+    Component.onCompleted: applyVolumes()
 
     // Preload state
     property string nextTrackUrl: ""
@@ -78,7 +100,6 @@ Item {
         playerId: "Player1"
         isActive: player1Active
         hasPlaylist: true
-        //volume: player1CrossfadeVolume >= 0 ? player1CrossfadeVolume : player1Volume
         parentManager: dualManager
 
         playlist: Playlist {
@@ -87,16 +108,8 @@ Item {
 
             onCurrentItemSourceChanged: {
                 if (audioPlayer1.isActive && currentItemSource) {
-                    // Convert to string and mask token in URL for secure logging
-                    var urlString = currentItemSource.toString()
-                    var hasToken = urlString.indexOf('token') !== -1
-                    
-                    if (applicationWindow.settings.debugLevel >= 3) {
-                        console.log('DualAudioManager: Playlist track changed to:', urlString)
-                    } else if (applicationWindow.settings.debugLevel >= 1) {
-                        var safeUrl = hasToken ? urlString.split('?')[0] + "?token=***" : urlString
-                        console.log('DualAudioManager: Playlist track changed to:', safeUrl)
-                    }
+                    if (applicationWindow.settings.debugLevel >= 1)
+                        console.log('DualAudioManager: Playlist track changed to:', mediaController.maskUrl(currentItemSource))
                     currentTrackUrl = currentItemSource
                     trackInfoUpdateTimer.start()
                 }
@@ -141,13 +154,10 @@ Item {
             if (isActive) {
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                     console.log("DualAudioManager: Player1 stopped")
+                // A stop is not the end of a track: user stop, MPRIS stop,
+                // logout, a source change and player errors all end up here.
+                // trackFinished comes from EndOfMedia only (onPlayerStatusChanged).
                 dualManager.playbackStateChanged(Audio.StoppedState)
-                // Nur trackFinished wenn nicht durch Crossfade gestoppt und nicht bereits signalisiert
-                if (!crossfadeInProgress && !trackFinishedSignaled) {
-                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                        console.log("DualAudioManager: Player1 stopped - signaling trackFinished")
-                    trackFinished()
-                }
             }
         }
 
@@ -262,7 +272,6 @@ Item {
         playerId: "Player2"
         isActive: !player1Active
         hasPlaylist: false
-        volume: player2CrossfadeVolume >= 0 ? player2CrossfadeVolume : player2Volume
         parentManager: dualManager
 
         onPlayerPlaying: {
@@ -286,13 +295,10 @@ Item {
             if (isActive) {
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                     console.log("DualAudioManager: Player2 stopped")
+                // A stop is not the end of a track: user stop, MPRIS stop,
+                // logout, a source change and player errors all end up here.
+                // trackFinished comes from EndOfMedia only (onPlayerStatusChanged).
                 dualManager.playbackStateChanged(Audio.StoppedState)
-                // Nur trackFinished wenn nicht durch Crossfade gestoppt und nicht bereits signalisiert
-                if (!crossfadeInProgress && !trackFinishedSignaled) {
-                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                        console.log("DualAudioManager: Player2 stopped - signaling trackFinished")
-                    trackFinished()
-                }
             }
         }
 
@@ -401,11 +407,22 @@ Item {
     }
 
     function setSource(url) {
+        // The playlist belongs to player 1: a plain source change has to play
+        // there. After a crossfade/preload switch player 2 may be the active
+        // one and would otherwise keep (and restart) its old track.
+        if (crossfadeInProgress)
+            completeCrossfade()
+        if (!player1Active) {
+            audioPlayer2.stopPlayback()
+            player1Active = true
+        }
+        pendingImmediateSwitch = false
+        pendingSwitchUrl = ""
+        pendingSwitchTrackId = ""
+
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1) {
             if (url) {
-                var urlStr = String(url)
-                var safeUrl = urlStr.indexOf('token') !== -1 ? urlStr.split('?')[0] + "?token=***" : urlStr
-                console.log("DualAudioManager: Setting source:", safeUrl.substring(0, 100) + "...")
+                console.log("DualAudioManager: Setting source:", mediaController.maskUrl(url))
             } else {
                 console.log("DualAudioManager: Setting source: NULL")
             }
@@ -492,6 +509,11 @@ Item {
         // Crossfade initialisieren
         crossfadeInProgress = true
         fadeStartTime = Date.now()
+        // The outgoing player keeps its volume until the fade steps take over
+        // (it used to drop to 0 the moment the players were swapped), the
+        // incoming one starts silent.
+        setCrossfadeVolume(activePlayer, normalVolume)
+        setCrossfadeVolume(inactivePlayer, 0.0)
 
         // Zweiten Player laden
         inactivePlayer.loadTrack(url)
@@ -747,15 +769,16 @@ Item {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 3) {
             console.log("DualAudioManager: Setting volume", volume.toFixed(2), "for", player.playerId)
         }
-        if (player === audioPlayer1) {
-            player.volume = volume //player1CrossfadeVolume = volume
-        } else if (player === audioPlayer2) {
-             player.volume = volume //player2CrossfadeVolume = volume
-        }
+        if (player === audioPlayer1)
+            player1CrossfadeVolume = volume
+        else if (player === audioPlayer2)
+            player2CrossfadeVolume = volume
+        applyVolumes()
     }
 
     function clearCrossfadeVolumes() {
         player1CrossfadeVolume = -1
         player2CrossfadeVolume = -1
+        applyVolumes()
     }
 }

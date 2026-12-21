@@ -21,23 +21,23 @@ Item {
     readonly property var playActions: (function() {
         var a = {
             "replace": {
-                name: qsTr("Replace Playlist & Play"),
-                description: qsTr("Clear current playlist and play this item"),
+                name: qsTr("Replace queue and play"),
+                description: qsTr("Clear the queue and play this item"),
                 icon: "image://theme/icon-m-play"
             },
             "playnow": {
-                name: qsTr("Play Now"),
+                name: qsTr("Play now"),
                 description: qsTr("Interrupt the current track and play this immediately"),
                 icon: "image://theme/icon-m-play"
             },
             "playnext": {
-                name: qsTr("Play Next"),
-                description: qsTr("Queue this to play right after the current track"),
+                name: qsTr("Play next"),
+                description: qsTr("Play this right after the current track"),
                 icon: "image://theme/icon-m-forward"
             },
             "append": {
-                name: qsTr("Add to Playlist"),
-                description: qsTr("Add to the end of the playlist"),
+                name: qsTr("Add to queue"),
+                description: qsTr("Add to the end of the queue"),
                 icon: "image://theme/icon-m-add"
             }
         }
@@ -122,22 +122,6 @@ Item {
         playMix(mixInfo, action)
     }
 
-    // Create context menu for play actions
-    function createPlayMenu(parent, contentInfo, contentType) {
-        var component = Qt.createComponent("../dialogs/PlayActionMenu.qml")
-        if (component.status === Component.Ready) {
-            var menu = component.createObject(parent, {
-                contentInfo: contentInfo,
-                contentType: contentType,
-                advancedPlayManager: advancedPlayManager
-            })
-            return menu
-        } else {
-            console.error("AdvancedPlayManager: Failed to create PlayActionMenu:", component.errorString())
-            return null
-        }
-    }
-
     // Generic dispatcher: routes (contentType, contentInfo, action) to the
     // matching execute*Action method. Tracks pass either an id string or an
     // object with .id/.trackid; collections always pass an info object whose
@@ -158,20 +142,12 @@ Item {
         }
     }
 
-    // Quick action - uses default setting
-    function quickPlay(contentInfo, contentType) {
-        var defaultAction = applicationWindow.settings.defaultPlayAction || "replace"
-        if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-            console.log("AdvancedPlayManager: Quick play with default action", defaultAction)
-        executeAction(contentType, contentInfo, defaultAction)
-    }
-
     function getActionInfo(action) {
         return playActions[action] || playActions["replace"]
     }
 
     Component.onCompleted: {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-            console.log("AdvancedPlayManager: Initialized with default action:", applicationWindow.settings.defaultPlayAction)
+            console.log("AdvancedPlayManager: Initialized")
     }
 }

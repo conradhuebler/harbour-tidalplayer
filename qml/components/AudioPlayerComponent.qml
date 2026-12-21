@@ -20,18 +20,10 @@ Audio {
     signal playerDurationChanged(real duration)
     signal playerPlaybackStateChanged(int state)
 
-    // Volume management - don't override during crossfade
-    Component.onCompleted: {
-        if (!inCrossfade) {
-            volume = isActive ? 1.0 : 0.0
-        }
-    }
-
-    onIsActiveChanged: {
-        if (!inCrossfade) {
-            volume = isActive ? 1.0 : 0.0
-        }
-    }
+    // The volume of both players is set in one place,
+    // DualAudioManager.applyVolumes(). It used to be written here as well
+    // (1.0 / 0.0 on every isActive change), which fought the manager's own
+    // values. - Claude Generated
 
     // Event handlers
     onPlaying: {
@@ -53,7 +45,7 @@ Audio {
     }
 
     onError: {
-        console.error("AudioPlayerComponent:", playerId, "error:", error, errorString)
+        console.error("AudioPlayerComponent:", playerId, "error:", error, mediaController.maskUrl(errorString))
         playerError(errorString)
     }
 
@@ -84,7 +76,7 @@ Audio {
     // Public functions
     function loadTrack(url) {
         if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1) {
-            console.log("AudioPlayerComponent:", playerId, "loading track:", url ? String(url).substring(0, 100) + "..." : "NULL")
+            console.log("AudioPlayerComponent:", playerId, "loading track:", url ? mediaController.maskUrl(url) : "NULL")
         }
         source = url
     }
