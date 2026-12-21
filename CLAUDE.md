@@ -53,14 +53,17 @@ Nothing is compiled and there are no submodules. Runtime dependencies are declar
 
 ## Player states
 
-`MiniPlayer.playerState`: 2 = Normal, 1 = Mini (transport + title, progress as a hairline
-on the panel's bottom edge), 0 = Peek (only the chevron strip). The chevron at the top of
-the panel cycles Normal → Mini → Peek → Normal; there is deliberately no tap-anywhere
-gesture. Nothing writes `DockedPanel.open` any more — "hide the player" means
-`playerState = 0`, which always leaves the chevron reachable. `DockedPanel` writes `open`
-itself when dragged past its threshold — `onOpenChanged` folds the panel to Peek and
-re-opens it, and a `Connections` on `tidalApi.loginTrue` keeps driving `open` after that
-write has dropped the binding.
+`MiniPlayer.playerState`: 2 = Normal (transport row, title and artist, progress slider,
+info row with lyrics / queue position and next track / sleep timer), 1 = Mini (transport row
+and title, progress as a hairline on the panel's bottom edge), 0 = Peek (only the chevron
+strip). The chevron at the top toggles Normal <-> Mini and unfolds Peek to Normal. Swiping
+the panel moves one step: down folds (Normal -> Mini -> Peek), up unfolds (Peek -> Mini ->
+Normal) and from Normal shows the queue. Transport row: heart, previous, play (centred),
+next, queue. There is deliberately no tap-anywhere gesture. Nothing writes `DockedPanel.open`
+any more — "hide the player" means `playerState = 0`, which always leaves the chevron
+reachable. `DockedPanel` writes `open` itself when dragged past its threshold —
+`onOpenChanged` folds the panel to Peek and re-opens it, and a `Connections` on
+`tidalApi.loginTrue` keeps driving `open` after that write has dropped the binding.
 
 ## Orientation
 

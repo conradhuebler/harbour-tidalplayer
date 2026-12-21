@@ -7,6 +7,7 @@
 // A leading icon and a line of text say the same thing again on every row.
 import QtQuick 2.0
 import Sailfish.Silica 1.0
+import "../components"
 
 Page {
     id: page
@@ -297,5 +298,14 @@ Page {
         anchors.centerIn: parent
         size: BusyIndicatorSize.Large
         running: playlistModel.count === 0 && !page.remoteLoaded
+    }
+
+    AppHint {
+        key: "/hints/playlists_pull"
+        direction: TouchInteraction.Down
+        interactionMode: TouchInteraction.Pull
+        invert: true
+        text: qsTr("Pull down to create or synchronize playlists")
+        trigger: page.status === PageStatus.Active
     }
 }

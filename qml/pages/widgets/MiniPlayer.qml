@@ -35,6 +35,23 @@ DockedPanel {
         }
     }
 
+    // The queue button: each tap shows the queue the other way - first the
+    // list on the start page, a second tap the cover flow, a third the list
+    // again. From any other page it starts with the list. - Claude Generated
+    function toggleQueue() {
+        var page = pageStack.currentPage
+        var main = applicationWindow.mainPage
+        if (page && String(page).indexOf("QueueCoverFlowPage") === 0) {
+            pageStack.pop(main)
+            main.showPlaylist()
+        } else if (page === main && main.queueTabShown) {
+            pageStack.push(Qt.resolvedUrl("../QueueCoverFlowPage.qml"))
+        } else {
+            pageStack.pop(main)
+            main.showPlaylist()
+        }
+    }
+
     Connections {
         target: tidalApi
         onLoginTrueChanged: miniPlayerPanel.open = tidalApi.loginTrue
@@ -94,7 +111,9 @@ DockedPanel {
                               + toggleStrip.height
                               + Theme.itemSizeMedium
                               + titleContainer.height
-    property real normalHeight: Theme.itemSizeExtraLarge * 2.25 + toggleStrip.height
+    // Normal = Mini plus the progress slider and the info row.
+    property real normalHeight: miniHeight + progressContainer.height + infoRow.height
+                                + 2 * Theme.paddingSmall
     
     function getPlayerHeight() {
         switch(playerState) {
@@ -113,6 +132,22 @@ DockedPanel {
         }
     }
 
+    // Landscape: the column is calm until it is touched. The buttons, the
+    // slider and the info row fade in on any touch and out again a few
+    // seconds after the last one. In portrait they are simply always there.
+    // - Claude Generated
+    property bool overlayRequested: false
+    readonly property bool controlsAwake: !landscape || overlayRequested
+    readonly property bool touching: progressSlider.pressed || favButton.pressed
+                                     || prevButton.pressed || playButton.pressed
+                                     || nextButton.pressed || queueButton.pressed
+                                     || lyricsButton.pressed || timerButton.pressed
+    Timer {
+        interval: 4000
+        running: miniPlayerPanel.landscape && miniPlayerPanel.overlayRequested && !miniPlayerPanel.touching
+        onTriggered: miniPlayerPanel.overlayRequested = false
+    }
+
     MouseArea {
         id: swipeArea
         anchors.fill: parent
@@ -120,7 +155,6 @@ DockedPanel {
         
         property real startY: 0
         property real startX: 0
-        property bool pressedOnTitle: false
         property real swipeThreshold: 100
         
         preventStealing: true
@@ -130,7 +164,7 @@ DockedPanel {
         // has to be mapped there first - the controls sit inside a margined
         // Column, not at the panel's origin. - Claude Generated
         function touchInside(item, x, y) {
-            if (!item || !item.visible)
+            if (!item || !item.visible || item.opacity < 0.5)
                 return false
             var p = swipeArea.mapToItem(item, x, y)
             return p.x >= 0 && p.y >= 0 && p.x <= item.width && p.y <= item.height
@@ -139,14 +173,13 @@ DockedPanel {
         onPressed: {
             startY = mouse.y
             startX = mouse.x
+            miniPlayerPanel.overlayRequested = true
             // Check if touch is on interactive controls - exclude them from swipe handling
             var touchOnControls = touchInside(controlsContainer, mouse.x, mouse.y)
             var touchOnProgressArea = touchInside(progressContainer, mouse.x, mouse.y)
-            
-            mouse.accepted = !touchOnControls && !touchOnProgressArea
-            // The title is not a control of its own: a tap on it is told apart
-            // from a swipe on release, so a swipe may still start there.
-            pressedOnTitle = mouse.accepted && touchInside(titleContainer, mouse.x, mouse.y)
+            var touchOnInfoButtons = touchInside(lyricsButton, mouse.x, mouse.y) || touchInside(timerButton, mouse.x, mouse.y)
+
+            mouse.accepted = !touchOnControls && !touchOnProgressArea && !touchOnInfoButtons
 
             if (applicationWindow.settings.debugLevel >= 3) {
                 console.log("SWIPE: Touch at", mouse.x, mouse.y, "controls:", touchOnControls, "progress:", touchOnProgressArea, "accepted:", mouse.accepted)
@@ -161,22 +194,23 @@ DockedPanel {
 
         onReleased: {
             var delta = startY - mouse.y
-            
-            // Upward swipe: expand a folded player, otherwise show the queue
-            // (without popping any page)
+            if (miniPlayerPanel.landscape) return   // no fold states in the column; a touch only wakes the buttons
+            var st = miniPlayerPanel.playerState
+
+            // Swipe up unfolds one step (Peek -> Mini -> Normal); from Normal it
+            // shows the queue, without popping any page. Swipe down folds one
+            // step (Normal -> Mini -> Peek). - Claude Generated
             if (delta > swipeThreshold) {
-                if (miniPlayerPanel.playerState === 0) {
-                    miniPlayerPanel.playerState = 2   // - Claude Generated
+                if (st < 2) {
+                    miniPlayerPanel.playerState = st + 1
                     miniPlayerPanel.stateTouched = true
                 } else {
                     miniPlayerPanel.showQueue()
                 }
-            } else if (pressedOnTitle && Math.abs(delta) < Theme.paddingMedium
-                       && Math.abs(mouse.x - startX) < Theme.paddingMedium) {
-                // tap on the title line: the visible way to the queue
-                miniPlayerPanel.showQueue()
+            } else if (delta < -swipeThreshold && st > 0) {
+                miniPlayerPanel.playerState = st - 1
+                miniPlayerPanel.stateTouched = true
             }
-            pressedOnTitle = false
             // A tap elsewhere on the panel does nothing on purpose: collapsing used to be
             // bound to it, which is invisible, easy to trigger by missing a
             // button, and near impossible to undo once collapsed - the free
@@ -184,9 +218,7 @@ DockedPanel {
             // at the top of the panel does it instead. - Claude Generated
         }
 
-        onCanceled: {
-            pressedOnTitle = false
-        }
+        onCanceled: {}
     }    
 
     // Hintergrundbild: das Artwork des laufenden Tracks, weichgezeichnet.
@@ -235,7 +267,7 @@ DockedPanel {
         // Neu strukturierter Hauptcontainer - Claude Generated
         Column {
             anchors.fill: parent
-            anchors.margins: Theme.paddingSmall
+            anchors.margins: miniPlayerPanel.landscape ? 0 : Theme.paddingSmall
             spacing: Theme.paddingSmall
             z: 1 // Über dem Hintergrundbild
 
@@ -252,7 +284,7 @@ DockedPanel {
                 height: !visible ? 0
                         : (miniPlayerPanel.playerState === 0
                            ? Theme.itemSizeExtraSmall
-                           : Math.round(Theme.iconSizeSmall * 0.6))
+                           : Math.round(Theme.paddingLarge * 1.5))
                 // Landscape fills the height anyway - nothing to collapse.
                 visible: !miniPlayerPanel.landscape
 
@@ -316,40 +348,57 @@ DockedPanel {
                 }
             }
 
-            // 1. Cover art - only in landscape, where the tall panel has the
-            //    room for it. - Claude Generated
+            // 1. Cover art, landscape only: the cover fills the column's full
+            //    width, edge to edge. The buttons below are only there while
+            //    the screen is being touched (see controlsAwake); the title
+            //    stays. A tap on the cover wakes them. - Claude Generated
             Item {
                 width: parent.width
-                height: miniPlayerPanel.landscape ? coverArt.height + Theme.paddingMedium : 0
+                height: miniPlayerPanel.landscape ? width : 0
                 visible: miniPlayerPanel.landscape
 
                 CoverArt {
                     id: coverArt
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width - 2 * Theme.paddingMedium,
-                                    miniPlayerPanel.height * 0.4)
-                    height: width
+                    anchors.fill: parent
                     source: bgImage.source
-                    elevation: Theme.paddingSmall
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: pageStack.push(Qt.resolvedUrl("../QueueCoverFlowPage.qml"))
-                    }
+                    radius: 0
+                    elevation: 0
+                    reflection: 0
                 }
             }
 
-            // 1. Button Row - Neue Anordnung: Prev links, Play/Pause + Star center, Next rechts
+            // 1. Transport: heart, previous, play, next, queue - evenly spaced
+            //    with play in the exact middle. - Claude Generated
             Item {
                 id: controlsContainer
+                enabled: miniPlayerPanel.controlsAwake
+                opacity: miniPlayerPanel.controlsAwake ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 200 } }
                 width: parent.width
                 height: Theme.itemSizeMedium
                 visible: miniPlayerPanel.landscape || playerState >= 1
 
+                readonly property real slot: width / 5
+
+                IconButton {
+                    id: favButton
+                    x: 0
+                    width: controlsContainer.slot
+                    height: parent.height
+                    // outline vs filled, both at full opacity; the track
+                    // that is playing, not the last one anyone asked about
+                    icon.source: miniPlayerPanel.isFav ? "image://theme/icon-m-favorite-selected"
+                                                       : "image://theme/icon-m-favorite"
+                    highlighted: miniPlayerPanel.isFav
+                    enabled: mediaController.track_id !== ""
+                    onClicked: favManager.setTrackFavoriteInfo(mediaController.track_id, !miniPlayerPanel.isFav)
+                }
+
                 IconButton {
                     id: prevButton
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: controlsContainer.slot
+                    width: controlsContainer.slot
+                    height: parent.height
                     icon.source: "image://theme/icon-m-previous"
                     enabled: playlistManager.canPrev
                     onClicked: {
@@ -359,44 +408,26 @@ DockedPanel {
                     }
                 }
 
-                // Center group mit Play/Pause und Favorite
-                Row {
-                    id: centerControls
-                    anchors.centerIn: parent
-                    spacing: Theme.paddingLarge
-
-                    IconButton {
-                        id: playButton
-                        icon.source: mediaController.isPlaying ? "image://theme/icon-m-pause" : "image://theme/icon-m-play"
-                        onClicked: {
-                            if (mediaController.isPlaying) {
-                                mediaController.pause()
-                            } else {
-                                mediaController.play()
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        id: favButton
-                        // outline vs filled, both at full opacity; the track
-                        // that is playing, not the last one anyone asked about
-                        icon.source: miniPlayerPanel.isFav ? "image://theme/icon-m-favorite-selected"
-                                                           : "image://theme/icon-m-favorite"
-                        width: nextButton.width
-                        height: nextButton.height
-                        highlighted: miniPlayerPanel.isFav
-                        enabled: mediaController.track_id !== ""
-                        onClicked: {
-                            favManager.setTrackFavoriteInfo(mediaController.track_id, !miniPlayerPanel.isFav)
+                IconButton {
+                    id: playButton
+                    x: controlsContainer.slot * 2
+                    width: controlsContainer.slot
+                    height: parent.height
+                    icon.source: mediaController.isPlaying ? "image://theme/icon-m-pause" : "image://theme/icon-m-play"
+                    onClicked: {
+                        if (mediaController.isPlaying) {
+                            mediaController.pause()
+                        } else {
+                            mediaController.play()
                         }
                     }
                 }
 
                 IconButton {
                     id: nextButton
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: controlsContainer.slot * 3
+                    width: controlsContainer.slot
+                    height: parent.height
                     icon.source: "image://theme/icon-m-next"
                     enabled: playlistManager.canNext
                     onClicked: {
@@ -405,94 +436,54 @@ DockedPanel {
                         playlistManager.nextTrackClicked()
                     }
                 }
+
+                IconButton {
+                    id: queueButton
+                    x: controlsContainer.slot * 4
+                    width: controlsContainer.slot
+                    height: parent.height
+                    icon.source: "image://theme/icon-m-media-playlists"
+                    onClicked: miniPlayerPanel.toggleQueue()
+                }
             }
 
-            // 2. Track Title - Scrollend, sichtbar in Mini und Normal
+            // 2. Title and artist on two centred lines, elided. (An endless
+            //    marquee repainted all the time and was hard to read.)
             Item {
                 id: titleContainer
                 width: parent.width
-                height: mediaTitle.implicitHeight + Theme.paddingSmall
+                height: mediaTitle.implicitHeight + mediaArtist.implicitHeight + Theme.paddingSmall
                 visible: miniPlayerPanel.landscape || playerState >= 1
-                clip: true
 
                 Label {
                     id: mediaTitle
-                    // Dynamische Breite basierend auf Text oder Container
-                    width: Math.max(parent.width, implicitWidth)
+                    anchors { left: parent.left; right: parent.right; top: parent.top
+                              leftMargin: Theme.paddingMedium; rightMargin: Theme.paddingMedium }
                     font.pixelSize: Theme.fontSizeMedium
                     font.bold: true
-                    // "Title · Artist"; bound, so a skipped track's metadata
-                    // does not stay behind
-                    text: miniPlayerPanel.finishedHidden || mediaController.current_track_title === ""
-                          ? ""
-                          : mediaController.current_track_title
-                            + (mediaController.current_track_artist !== ""
-                               ? " \u00b7 " + mediaController.current_track_artist : "")
-                    horizontalAlignment: needsScrolling ? Text.AlignLeft : Text.AlignHCenter
-                    anchors.verticalCenter: parent.verticalCenter
-                    wrapMode: Text.NoWrap
-                    elide: Text.ElideNone
-                    
-                    // Hilfseigenschaft für bessere Lesbarkeit
-                    property bool needsScrolling: implicitWidth > titleContainer.width
+                    horizontalAlignment: Text.AlignHCenter
+                    truncationMode: TruncationMode.Elide
+                    text: miniPlayerPanel.finishedHidden ? "" : mediaController.current_track_title
+                }
 
-                    // Scrolling Animation - überarbeitet
-                    property int scrollDuration: 4000
-                    property int scrollPause: 1500
-
-                    SequentialAnimation {
-                        id: scrollAnim
-                        // Pause the endless scroll when the app/display is not
-                        // active to avoid continuous repaints. - Claude Generated
-                        running: mediaTitle.needsScrolling && Qt.application.active
-                        loops: Animation.Infinite
-
-                        PauseAnimation { duration: mediaTitle.scrollPause }
-                        
-                        // Scroll nach rechts (zeige den Anfang -> Ende)
-                        NumberAnimation {
-                            target: mediaTitle
-                            property: "x"
-                            from: (titleContainer.width - mediaTitle.implicitWidth) / 2  // Start zentriert
-                            to: -(mediaTitle.implicitWidth - titleContainer.width) - Theme.paddingMedium  // Ende mit Padding
-                            duration: mediaTitle.scrollDuration
-                            easing.type: Easing.InOutQuad
-                        }
-                        
-                        PauseAnimation { duration: mediaTitle.scrollPause }
-                        
-                        // Scroll zurück nach links
-                        NumberAnimation {
-                            target: mediaTitle
-                            property: "x"
-                            to: (titleContainer.width - mediaTitle.implicitWidth) / 2  // Zurück zur Mitte
-                            from: -(mediaTitle.implicitWidth - titleContainer.width) - Theme.paddingMedium
-                            duration: mediaTitle.scrollDuration
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-
-                    onTextChanged: {
-                        if (applicationWindow.settings.debugLevel >= 2) {
-                            console.log("TITLE: Text changed to:", text, "implicitWidth:", implicitWidth, "containerWidth:", titleContainer.width, "needsScrolling:", needsScrolling)
-                        }
-                        
-                        if (needsScrolling) {
-                            // Starte linksbündig für Scrolling
-                            x = (titleContainer.width - implicitWidth) / 2
-                            scrollAnim.restart()
-                        } else {
-                            // Zentriere statischen Text
-                            x = 0
-                            scrollAnim.stop()
-                        }
-                    }
+                Label {
+                    id: mediaArtist
+                    anchors { left: parent.left; right: parent.right; top: mediaTitle.bottom
+                              leftMargin: Theme.paddingMedium; rightMargin: Theme.paddingMedium }
+                    font.pixelSize: Theme.fontSizeSmall
+                    color: Theme.secondaryColor
+                    horizontalAlignment: Text.AlignHCenter
+                    truncationMode: TruncationMode.Elide
+                    text: miniPlayerPanel.finishedHidden ? "" : mediaController.current_track_artist
                 }
             }
 
             // 3. Progress Slider mit inline Zeit - Nur in Normal mode
             Item {
                 id: progressContainer
+                enabled: miniPlayerPanel.controlsAwake
+                opacity: miniPlayerPanel.controlsAwake ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 200 } }
                 width: parent.width
                 // Landscape stacks the times under the slider, so the slider
                 // itself gets the panel's full width. - Claude Generated
@@ -619,30 +610,66 @@ DockedPanel {
                 }
             }
 
-            // 4. Playlist Info mit Next Track - Nur in Normal mode
-            Label {
-                id: playlistInfo
+            // 4. Info row (Normal and landscape): lyrics, where we are in the
+            //    queue and what comes next, the sleep timer. - Claude Generated
+            Item {
+                id: infoRow
+                enabled: miniPlayerPanel.controlsAwake
+                opacity: miniPlayerPanel.controlsAwake ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 200 } }
                 width: parent.width
-                font.pixelSize: Theme.fontSizeExtraSmall
-                anchors.topMargin: Theme.paddingLarge
-                color: Theme.secondaryColor
-                horizontalAlignment: Text.AlignHCenter
+                height: Theme.itemSizeSmall
                 visible: miniPlayerPanel.landscape || playerState === 2
-                wrapMode: Text.WordWrap
 
-                text: {
-                    var infoText = ""
-                    var rev = miniPlayerPanel.infoRevision   // re-evaluate when metadata arrives
-                    
-                    // Sleep Timer hat Priorität
-                    if (applicationWindow.remainingSeconds > 0) {
-                        infoText = qsTr("Sleep in: %1")
-                            .arg(Format.formatDuration(applicationWindow.remainingSeconds, Formatter.DurationShort))
-                    } else {
-                        // Playlist Info
+                IconButton {
+                    id: lyricsButton
+                    anchors { left: parent.left; verticalCenter: parent.verticalCenter }
+                    width: Theme.itemSizeSmall
+                    height: Theme.itemSizeSmall
+                    icon.source: "image://theme/icon-m-note"
+                    enabled: mediaController.track_id !== ""
+                    onClicked: {
+                        var page = pageStack.currentPage
+                        if (!page || String(page).indexOf("LyricsPage") !== 0)
+                            pageStack.push(Qt.resolvedUrl("../LyricsPage.qml"))
+                    }
+                }
+
+                IconButton {
+                    id: timerButton
+                    anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+                    width: Theme.itemSizeSmall
+                    height: Theme.itemSizeSmall
+                    icon.source: "image://theme/icon-m-timer"
+                    highlighted: applicationWindow.remainingSeconds > 0
+                    onClicked: pageStack.push(Qt.resolvedUrl("../../dialogs/SleepTimerDialog.qml"))
+
+                    Label {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom
+                                  bottomMargin: Theme.paddingSmall }
+                        visible: applicationWindow.remainingSeconds > 0
+                        font.pixelSize: Theme.fontSizeTiny
+                        color: Theme.highlightColor
+                        text: applicationWindow.formatTimerDuration(applicationWindow.remainingMinutes)
+                    }
+                }
+
+                Label {
+                    id: playlistInfo
+                    anchors { left: lyricsButton.right; right: timerButton.left; verticalCenter: parent.verticalCenter }
+                    font.pixelSize: Theme.fontSizeExtraSmall
+                    color: Theme.secondaryColor
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    truncationMode: TruncationMode.Elide
+
+                    text: {
+                        var infoText = ""
+                        var rev = miniPlayerPanel.infoRevision   // re-evaluate when metadata arrives
                         if (playlistManager.totalTracks > 0) {
                             infoText = playlistManager.playlistProgress + " • " + playlistManager.totalDurationFormatted
-                            
+
                             // Next Track Info
                             var nextIndex = playlistManager.currentIndex + 1
                             if (nextIndex < playlistManager.totalTracks) {
@@ -654,9 +681,8 @@ DockedPanel {
                                 }
                             }
                         }
+                        return infoText
                     }
-                    
-                    return infoText
                 }
             }
         }

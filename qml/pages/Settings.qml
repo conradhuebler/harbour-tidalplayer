@@ -448,6 +448,19 @@ Page {
                 }
             }
 
+            // HINTS
+            Button {
+                anchors.horizontalCenter: parent.horizontalCenter
+                preferredWidth: Theme.buttonWidthMedium
+                text: qsTr("Show hints again")
+                icon.source: "image://theme/icon-m-question"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                onClicked: {
+                    applicationWindow.resetHints()
+                    applicationWindow.showNotice(qsTr("Hints"), qsTr("The hints will show again"))
+                }
+            }
+
             // TROUBLESHOOTING
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter

@@ -1,201 +1,140 @@
+// Claude Generated
+// Sleep timer: one slider for the duration, four presets, what happens at the
+// end. While a timer runs, the remaining time stands on top with +5 / +15 min
+// and Cancel. It starts with what was chosen last time.
 import QtQuick 2.0
 import Sailfish.Silica 1.0
 
 Dialog {
     id: sleepTimerDialog
-    
-    property int selectedMinutes: 0
-    property string selectedAction: "pause"
-    
+    allowedOrientations: Orientation.All
+
+    readonly property bool running: applicationWindow.remainingSeconds > 0
+    readonly property var actions: ["fade", "stop", "close"]
+    property int selectedMinutes: Math.max(5, Math.min(120, parseInt(applicationWindow.lastSleepMinutes, 10) || 30))
+    property string selectedAction: actions.indexOf(String(applicationWindow.lastSleepAction)) >= 0
+                                    ? String(applicationWindow.lastSleepAction) : "fade"
+
     canAccept: selectedMinutes > 0
-    
+
+    onAccepted: {
+        if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+            console.log("Starting sleep timer:", selectedMinutes, "minutes, action:", selectedAction)
+        applicationWindow.startSleepTimer(selectedMinutes, selectedAction)
+    }
+
     SilicaFlickable {
-        anchors.fill: parent
-        contentHeight: column.height
-        
+        anchors {
+            fill: parent
+            rightMargin: minPlayerPanel.reservedRight
+            bottomMargin: minPlayerPanel.reservedBottom
+        }
+        contentHeight: column.height + Theme.paddingLarge
+
         Column {
             id: column
             width: parent.width
             spacing: Theme.paddingLarge
-            
+
             DialogHeader {
                 title: qsTr("Sleep timer")
-                acceptText: qsTr("Start")
-                cancelText: qsTr("Cancel")
+                acceptText: sleepTimerDialog.running ? qsTr("Restart") : qsTr("Start")
             }
 
-            // Running timer: status and cancel button come first. - Claude Generated
+            // ---- running: the time left, and what can be done about it ----
             Column {
+                visible: sleepTimerDialog.running
                 width: parent.width
-                spacing: Theme.paddingMedium
-                visible: applicationWindow.remainingMinutes > 0
+                spacing: Theme.paddingSmall
+
+                Label {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: Theme.fontSizeHuge
+                    color: Theme.highlightColor
+                    text: Format.formatDuration(applicationWindow.remainingSeconds, Formatter.DurationShort)
+                }
 
                 Label {
                     x: Theme.horizontalPageMargin
-                    width: parent.width - 2 * Theme.horizontalPageMargin
-                    wrapMode: Text.WordWrap
-                    color: Theme.highlightColor
-                    text: {
-                        var left = formatDuration(applicationWindow.remainingMinutes)
-                        switch (applicationWindow.timerAction) {
-                        case "stop": return qsTr("Sleep timer: %1 left · will stop playback").arg(left)
-                        case "fade": return qsTr("Sleep timer: %1 left · will fade out and pause").arg(left)
-                        case "close": return qsTr("Sleep timer: %1 left · will close the app").arg(left)
-                        default: return qsTr("Sleep timer: %1 left · will pause playback").arg(left)
-                        }
-                    }
+                    width: parent.width - 2 * x
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap
+                    color: Theme.secondaryColor
+                    text: applicationWindow.sleepActionText(applicationWindow.timerAction)
                 }
 
-                Button {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: qsTr("Cancel timer")
-                    icon.source: "image://theme/icon-m-cancel"
-                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
-                    preferredWidth: Theme.buttonWidthMedium
-                    onClicked: {
-                        applicationWindow.cancelSleepTimer()
-                        pageStack.pop()
-                    }
-                }
-            }
+                Item { width: 1; height: Theme.paddingMedium }
 
-            SectionHeader {
-                text: qsTr("Quick presets")
-            }
-
-            Flow {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    margins: Theme.horizontalPageMargin
-                }
-                spacing: Theme.paddingMedium
-
-                Repeater {
-                    model: [5, 15, 30, 45, 60, 120]
-
+                ButtonLayout {
                     Button {
+                        text: qsTr("5 min")
                         preferredWidth: Theme.buttonWidthExtraSmall
-                        text: formatDuration(modelData)
-                        color: selectedMinutes === modelData ? Theme.highlightColor : Theme.primaryColor
-                        onClicked: {
-                            selectedMinutes = modelData
-                            updateTimeDisplay()
-                        }
+                        icon.source: "image://theme/icon-m-add"
+                        icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                        onClicked: applicationWindow.extendSleepTimer(5)
+                    }
+                    Button {
+                        text: qsTr("15 min")
+                        preferredWidth: Theme.buttonWidthExtraSmall
+                        icon.source: "image://theme/icon-m-add"
+                        icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                        onClicked: applicationWindow.extendSleepTimer(15)
+                    }
+                    Button {
+                        text: qsTr("Cancel")
+                        preferredWidth: Theme.buttonWidthExtraSmall
+                        icon.source: "image://theme/icon-m-cancel"
+                        icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                        onClicked: applicationWindow.cancelSleepTimer()
+                    }
+                }
+
+                SectionHeader { text: qsTr("Restart with") }
+            }
+
+            // ---- the choice ----
+            Slider {
+                id: durationSlider
+                width: parent.width
+                label: qsTr("Duration")
+                minimumValue: 5
+                maximumValue: 120
+                stepSize: 5
+                valueText: applicationWindow.formatTimerDuration(value)
+                value: sleepTimerDialog.selectedMinutes
+                onDownChanged: if (!down) sleepTimerDialog.selectedMinutes = Math.round(value)
+                onValueChanged: if (down) sleepTimerDialog.selectedMinutes = Math.round(value)
+            }
+
+            // Silica's ButtonLayout puts the buttons side by side when they fit
+            // and wraps them when not, all of one width.
+            ButtonLayout {
+                Repeater {
+                    model: [15, 30, 60, 90]
+                    delegate: Button {
+                        text: modelData
+                        preferredWidth: Theme.buttonWidthTiny
+                        highlighted: sleepTimerDialog.selectedMinutes === modelData
+                        onClicked: sleepTimerDialog.selectedMinutes = modelData
                     }
                 }
             }
 
-            SectionHeader {
-                text: qsTr("Custom time")
-            }
-            
-            // Custom time picker
-            TimePicker {
-                id: timePicker
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    margins: Theme.horizontalPageMargin
-                }
-                hour: 0
-                minute: selectedMinutes % 60
-                hourMode: DateTime.TwentyFourHours
-                
-                onTimeChanged: {
-                    selectedMinutes = hour * 60 + minute
-                    updateTimeDisplay()
-                }
-            }
-            
-            // Display selected time
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Selected: %1").arg(formatDuration(selectedMinutes))
-                font.pixelSize: Theme.fontSizeLarge
-                color: Theme.highlightColor
-                visible: selectedMinutes > 0
-            }
-            
-            SectionHeader {
-                text: qsTr("Action")
-            }
-            
-            // Action selection
             ComboBox {
-                anchors {
-                    left: parent.left
-                    right: parent.right
-                    margins: Theme.horizontalPageMargin
-                }
-                label: qsTr("When timer expires")
-                
+                id: actionBox
+                width: parent.width
+                label: qsTr("When the time is up")
+                currentIndex: Math.max(0, sleepTimerDialog.actions.indexOf(sleepTimerDialog.selectedAction))
                 menu: ContextMenu {
-                    MenuItem { 
-                        text: qsTr("Pause playback")
-                        property string value: "pause"
-                    }
-                    MenuItem { 
-                        text: qsTr("Stop playback")
-                        property string value: "stop"
-                    }
-                    MenuItem { 
-                        text: qsTr("Fade out and pause")
-                        property string value: "fade"
-                    }
-                    MenuItem { 
-                        text: qsTr("Close application")
-                        property string value: "close"
-                    }
+                    MenuItem { text: qsTr("Fade out and pause") }
+                    MenuItem { text: qsTr("Stop playback") }
+                    MenuItem { text: qsTr("Close the app") }
                 }
-                
-                currentIndex: {
-                    switch (selectedAction) {
-                        case "pause": return 0
-                        case "stop": return 1
-                        case "fade": return 2
-                        case "close": return 3
-                        default: return 0
-                    }
-                }
-                
-                onCurrentItemChanged: {
-                    if (currentItem) {
-                        selectedAction = currentItem.value
-                    }
-                }
+                onCurrentIndexChanged: sleepTimerDialog.selectedAction = sleepTimerDialog.actions[currentIndex]
             }
         }
-    }
 
-    // Update time picker when preset is selected
-    function updateTimeDisplay() {
-        if (selectedMinutes > 0) {
-            timePicker.hour = Math.floor(selectedMinutes / 60)
-            timePicker.minute = selectedMinutes % 60
-        }
-    }
-    
-    // Format duration for display
-    function formatDuration(minutes) {
-        if (minutes < 60) {
-            return qsTr("%1 min").arg(minutes)
-        } else {
-            var hours = Math.floor(minutes / 60)
-            var mins = minutes % 60
-            if (mins === 0) {
-                return qsTr("%1 h").arg(hours)
-            } else {
-                return qsTr("%1 h %2 min").arg(hours).arg(mins)
-            }
-        }
-    }
-    
-    onAccepted: {
-        if (selectedMinutes > 0) {
-            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                console.log("Starting sleep timer:", selectedMinutes, "minutes, action:", selectedAction)
-            applicationWindow.startSleepTimer(selectedMinutes, selectedAction)
-        }
+        VerticalScrollDecorator {}
     }
 }

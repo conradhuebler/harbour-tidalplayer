@@ -4,6 +4,7 @@ import Nemo.Configuration 1.0
 
 import "widgets"
 import "stuff"
+import "../components"
 
 Page {
     id: firstPage
@@ -16,6 +17,7 @@ Page {
     function showPlaylist() {
         swipeView.currentIndex = 2
     }
+    readonly property bool queueTabShown: swipeView.currentIndex === 2
 
     SilicaFlickable {
         id: flickable
@@ -44,16 +46,11 @@ Page {
                 }
             }
 
-            MenuItem {
-                text: applicationWindow.remainingMinutes > 0
-                      ? qsTr("Sleep timer: %1 left").arg(qsTr("%1 min").arg(applicationWindow.remainingMinutes))
-                      : qsTr("Sleep timer…")
-                onClicked: pageStack.push(Qt.resolvedUrl("../dialogs/SleepTimerDialog.qml"))
-            }
-
+            // The queue's own actions only show on the Queue tab. The sleep timer
+            // and the lyrics are in the player. - Claude Generated
             MenuItem {
                 text: qsTr("Clear queue")
-                visible: tidalApi.loginTrue && playlistManager.size > 0
+                visible: tidalApi.loginTrue && swipeView.currentIndex === 2 && playlistManager.size > 0
                 onClicked: Remorse.popupAction(firstPage, qsTr("Clearing queue"), function() {
                     playlistManager.clearPlayList()
                 })
@@ -61,14 +58,8 @@ Page {
 
             MenuItem {
                 text: qsTr("Queue as cover flow")
-                visible: tidalApi.loginTrue
+                visible: tidalApi.loginTrue && swipeView.currentIndex === 2
                 onClicked: pageStack.push(Qt.resolvedUrl("QueueCoverFlowPage.qml"))
-            }
-
-            MenuItem {
-                text: qsTr("Lyrics")
-                visible: tidalApi.loginTrue && playlistManager.size > 0
-                onClicked: pageStack.push(Qt.resolvedUrl("LyricsPage.qml"))
             }
 
             MenuItem {
@@ -86,12 +77,6 @@ Page {
                 }
             }
         }
-    //    PushUpMenu {
-
-
-
-    //    }
-
         TabHeader {
             id: mainPageHeader
             listView: swipeView
@@ -173,5 +158,35 @@ Page {
                 }
             }
         }
+    }
+
+    // Hints in Sailfish's own style (components/AppHint.qml), a few times each:
+    // first the pull-down menu, then the sideways swipe, then the queue.
+    readonly property bool hintsDone: homePullHint.done && homeSwipeHint.done
+    readonly property bool _hintsOk: status === PageStatus.Active && tidalApi.loginTrue
+
+    AppHint {
+        id: homePullHint
+        key: "/hints/home_pull"
+        direction: TouchInteraction.Down
+        interactionMode: TouchInteraction.Pull
+        invert: true
+        text: qsTr("Pull down for settings, playlists and more")
+        trigger: firstPage._hintsOk
+    }
+    AppHint {
+        id: homeSwipeHint
+        key: "/hints/home_swipe"
+        direction: TouchInteraction.Left
+        text: qsTr("Swipe sideways to switch between Home, Search and Queue")
+        trigger: firstPage._hintsOk && homePullHint.done
+    }
+    AppHint {
+        id: queueHoldHint
+        key: "/hints/queue_hold"
+        tap: true
+        text: qsTr("Press and hold a track for more options")
+        trigger: firstPage._hintsOk && homeSwipeHint.done
+                 && swipeView.currentIndex === 2 && playlistManager.size > 1
     }
 }

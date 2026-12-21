@@ -507,7 +507,23 @@ Item {
     }
 
     // Public API functions
+    // Remembers when play() last had to load the queue's current track, so that
+    // a play() which follows right behind setSource() (it is called by the load
+    // path itself) can never start another load. - Claude Generated
+    property double _loadForPlayAt: 0
+
     function play() {
+        // A queue restored at app start has a current track but nothing loaded
+        // yet: starting the player alone would do nothing. Load the track first.
+        var nothingLoaded = (media_source === undefined || media_source === null || String(media_source) === "")
+        if (nothingLoaded && playlistManager.currentIndex >= 0 && playlistManager.size > 0
+                && Date.now() - _loadForPlayAt > 5000) {
+            _loadForPlayAt = Date.now()
+            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                console.log("MediaHandler: play with nothing loaded - starting the current queue track")
+            playlistManager._notifyCurrentTrack()
+            return
+        }
         dualAudioManager.play()
     }
 

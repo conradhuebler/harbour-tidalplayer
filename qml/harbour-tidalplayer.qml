@@ -596,76 +596,92 @@ ApplicationWindow
 
     property int remainingMinutes: 0
     property int remainingSeconds: 0  // Total seconds for precise display
-    property string timerAction: "pause"
-    property bool timerNotificationShown: false
+    property string timerAction: "fade"
+    property double sleepEndsAt: 0    // epoch ms; the countdown follows the clock, not the ticks
+
+    // What the sleep timer dialog starts with (the last choice). - Claude Generated
+    ConfigurationValue {
+        id: sleepMinutesConfig
+        key: "/sleepTimerMinutes"
+        defaultValue: 30
+    }
+    ConfigurationValue {
+        id: sleepActionConfig
+        key: "/sleepTimerAction"
+        defaultValue: "fade"
+    }
+    property alias lastSleepMinutes: sleepMinutesConfig.value
+    property alias lastSleepAction: sleepActionConfig.value
+
+    function _updateSleepRemaining() {
+        remainingSeconds = Math.max(0, Math.round((sleepEndsAt - Date.now()) / 1000))
+        remainingMinutes = Math.ceil(remainingSeconds / 60)
+    }
 
     property var sleepTimer: Timer {
         id: sleepTimer
-        interval: 1000  // 1 Second for precise countdown
+        interval: 1000
         repeat: true
         onTriggered: {
-            remainingSeconds--
-            
-            // Update minutes for compatibility
-            remainingMinutes = Math.ceil(remainingSeconds / 60)
-            
-            // Show notification when 5 minutes remaining
-            if (remainingSeconds === 300 && !timerNotificationShown) {
-                timerNotificationShown = true
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("5 minutes remaining"))
-            }
-            
-            // Show final countdown notifications
-            if (remainingSeconds === 60) {
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("1 minute remaining"))
-            }
-            
+            applicationWindow._updateSleepRemaining()
             if (remainingSeconds <= 0) {
                 stop()
                 remainingMinutes = 0
                 remainingSeconds = 0
-                timerNotificationShown = false
                 executeTimerAction()
             }
         }
     }
 
-    // Enhanced function to start timer with action
+    // Starts (or restarts) the timer.
     function startSleepTimer(minutes, action) {
         if (settings.debugLevel >= 1) {
-            console.log("SLEEP: Starting sleep timer:", minutes, "minutes, action:", action || "pause")
+            console.log("SLEEP: Starting sleep timer:", minutes, "minutes, action:", action || "fade")
         }
         if (minutes > 0) {
-            remainingMinutes = minutes
-            remainingSeconds = minutes * 60  // Convert to total seconds
-            timerAction = action || "pause"
-            timerNotificationShown = false
+            _stopFade()
+            timerAction = action || "fade"
+            sleepEndsAt = Date.now() + minutes * 60000
+            _updateSleepRemaining()
             sleepTimer.start()
-            
-            // Show start notification
-            var actionText = ""
-            switch (timerAction) {
-                case "pause": actionText = qsTr("pause playback"); break
-                case "stop": actionText = qsTr("stop playback"); break
-                case "fade": actionText = qsTr("fade out and pause"); break
-                case "close": actionText = qsTr("close application"); break
-                default: actionText = qsTr("pause playback")
-            }
-            
-            showSystemMessage(qsTr("Sleep Timer Started"), 
-                             qsTr("Will %1 in %2").arg(actionText).arg(formatTimerDuration(minutes)))
+            sleepMinutesConfig.value = minutes
+            sleepActionConfig.value = timerAction
+            showNotice(qsTr("Sleep timer"), qsTr("%1 in %2").arg(sleepActionText(timerAction)).arg(formatTimerDuration(minutes)))
         }
     }
 
-    // Function to cancel timer
-    function cancelSleepTimer() {
-        if (sleepTimer.running) {
-            sleepTimer.stop()
-            remainingMinutes = 0
-            remainingSeconds = 0
-            timerNotificationShown = false
-            showSystemMessage(qsTr("Sleep Timer"), qsTr("Timer cancelled"))
+    function sleepActionText(action) {
+        switch (action) {
+            case "stop": return qsTr("Stops playback")
+            case "fade": return qsTr("Fades out and pauses")
+            case "close": return qsTr("Closes the app")
+            default: return qsTr("Pauses playback")
         }
+    }
+
+    // Adds time to a running timer.
+    function extendSleepTimer(minutes) {
+        if (!sleepTimer.running) return
+        sleepEndsAt += minutes * 60000
+        _updateSleepRemaining()
+    }
+
+    function _stopFade() {
+        if (fadeOutTimer.running || fadeOutTimer.fadeSteps > 0) {
+            fadeOutTimer.stop()
+            if (fadeOutTimer.fadeSteps > 0) mediaController.setVolume(fadeOutTimer.originalVolume)
+            fadeOutTimer.fadeSteps = 0
+        }
+    }
+
+    // Cancels the timer, also a fade that has already begun.
+    function cancelSleepTimer() {
+        var wasActive = sleepTimer.running || fadeOutTimer.running
+        sleepTimer.stop()
+        _stopFade()
+        remainingMinutes = 0
+        remainingSeconds = 0
+        if (wasActive) showNotice(qsTr("Sleep timer"), qsTr("Timer cancelled"))
     }
 
     // Execute the selected action when timer expires
@@ -673,28 +689,26 @@ ApplicationWindow
         if (settings.debugLevel >= 1) {
             console.log("SLEEP: Executing timer action:", timerAction)
         }
-        
+
         switch (timerAction) {
             case "stop":
                 mediaController.stop()
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("Playback stopped"))
+                showNotice(qsTr("Sleep timer"), qsTr("Playback stopped"))
                 break
-                
+
             case "fade":
-                // Implement fade out over 10 seconds
-                fadeOutTimer.start()
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("Fading out..."))
+                // 10 seconds down, then pause; nothing to fade when it is not playing
+                if (mediaController.isPlaying) fadeOutTimer.start()
                 break
-                
+
             case "close":
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("Closing application"))
                 Qt.quit()
                 break
-                
+
             case "pause":
             default:
                 mediaController.pause()
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("Playback paused"))
+                showNotice(qsTr("Sleep timer"), qsTr("Playback paused"))
                 break
         }
     }
@@ -707,40 +721,38 @@ ApplicationWindow
         property real originalVolume: 1.0
         property int fadeSteps: 0
         property int maxFadeSteps: 50  // 10 seconds total (50 * 200ms)
-        
+
         onTriggered: {
-            if (fadeSteps === 0) {
-                originalVolume = mediaController.volume || 1.0
+            if (!mediaController.isPlaying) {          // paused by hand meanwhile: leave it be
+                applicationWindow._stopFade()
+                return
             }
-            
+            if (fadeSteps === 0) {
+                var v = mediaController.volume
+                originalVolume = (v === undefined || v === null || isNaN(v)) ? 1.0 : v
+            }
+
             fadeSteps++
             var newVolume = originalVolume * (1.0 - (fadeSteps / maxFadeSteps))
-            
+
             if (newVolume <= 0.0 || fadeSteps >= maxFadeSteps) {
                 mediaController.pause()
                 mediaController.setVolume(originalVolume)  // Restore volume for next play
                 fadeOutTimer.stop()
                 fadeSteps = 0
-                showSystemMessage(qsTr("Sleep Timer"), qsTr("Playback paused"))
+                showNotice(qsTr("Sleep timer"), qsTr("Playback paused"))
             } else {
                 mediaController.setVolume(newVolume)
             }
         }
     }
 
-    // Format duration for timer display
+    // "30 min", "1 h 30 min"
     function formatTimerDuration(minutes) {
-        if (minutes < 60) {
-            return qsTr("%1 minutes").arg(minutes)
-        } else {
-            var hours = Math.floor(minutes / 60)
-            var mins = minutes % 60
-            if (mins === 0) {
-                return qsTr("%n hour(s)", "", hours)
-            } else {
-                return qsTr("%1 hours %2 minutes").arg(hours).arg(mins)
-            }
-        }
+        var m = Math.round(minutes)
+        if (m < 60) return qsTr("%1 min").arg(m)
+        var h = Math.floor(m / 60), r = m % 60
+        return r === 0 ? qsTr("%1 h").arg(h) : qsTr("%1 h %2 min").arg(h).arg(r)
     }
 
     // Show system message/notification
@@ -1158,6 +1170,32 @@ ApplicationWindow
         MiniPlayer {
             id: miniPlayerPanel
         }
+
+        // The swipe that unfolds the player, shown after the start page's own hints.
+        AppHint {
+            key: "/hints/player_swipe"
+            direction: TouchInteraction.Up
+            text: qsTr("Swipe the player up to unfold it and see the queue")
+            trigger: tidalApi.loginTrue && playlistManager.size > 0 && !miniPlayerPanel.landscape
+                     && miniPlayerPanel.playerState > 0 && pageStack.depth === 1
+                     && applicationWindow.mainPage && applicationWindow.mainPage.hintsDone
+            gesture.startY: playerLayer.height - miniPlayerPanel.height / 2
+        }
+    }
+
+    // Interaction hints (AppHint.qml): Settings -> "Show hints again" resets them.
+    // - Claude Generated
+    property int hintsResetCounter: 0
+    readonly property var hintKeys: ["/hints/home_pull", "/hints/home_swipe", "/hints/queue_hold",
+                                     "/hints/player_swipe", "/hints/playlists_pull"]
+    function resetHints() {
+        for (var i = 0; i < hintKeys.length; ++i) {
+            var o = Qt.createQmlObject('import Nemo.Configuration 1.0; ConfigurationValue { key: "'
+                                       + hintKeys[i] + '"; defaultValue: 0 }', applicationWindow, "hintReset")
+            o.value = 0
+            o.destroy()
+        }
+        hintsResetCounter++
     }
 
 
