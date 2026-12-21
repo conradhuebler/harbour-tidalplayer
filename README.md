@@ -44,17 +44,22 @@ This project's development is driven by Claude AI. The current icon (bars formin
 - ✅ **Configurable Defaults** - Set preferred play action in settings
 - ✅ **Single-Click Navigation** - Click to view details, long-press for play menu
 
-### ⏰ Sleep Timer System
-- ✅ **Modern UI** - Sailfish OS native TimePicker integration
-- ✅ **Quick Presets** - 8 preset buttons (5m, 10m, 15m, 30m, 45m, 1h, 1.5h, 2h)
-- ✅ **Custom Time Selection** - Full time picker for any duration
-- ✅ **Multiple Actions**:
-  - Pause playback
-  - Stop playback  
-  - Fade out and pause (10-second fade)
-  - Close application
-- ✅ **Live Progress Feedback** - Real-time countdown with system notifications
-- ✅ **Cover Integration** - Timer display in application cover
+### ⏰ Sleep Timer
+- ✅ **One slider** from 5 to 120 minutes, four quick choices (15, 30, 60, 90), and it remembers your last choice
+- ✅ **What happens at the end**: fade out and pause (10 seconds), stop, or close the app
+- ✅ **While it runs**: the time left stands large at the top with +5 min, +15 min and Cancel; it also shows on the player's timer button and the cover
+
+### 🔁 Keep playing
+- ✅ **Opt-in**: when the last track of the queue starts, the app adds similar music so playback does not stop
+- ✅ **Sources and shares**: similar tracks (Tidal's track radio), similar artists, more albums by the artist, your radio stations, your playlists, Tidal's suggestions; a dialog sets each one's share, always adding up to 100 %
+- ✅ **No repeats**: what is already in the queue is left out; the added tracks can be shuffled
+
+### 🎚 Player
+- ✅ **Three sizes** (full, compact, a thin strip), switched by the arrow or by swiping the panel one step at a time
+- ✅ **Transport row**: heart, previous, play, next, queue; the queue button flips between the list and the cover flow
+- ✅ **Info row**: lyrics, place in the queue and the next track, sleep timer
+- ✅ **Landscape**: a column with the cover edge to edge; the buttons fade in when touched
+- ✅ **Hints** in Sailfish's own style (a few times each, respecting the system setting; Settings -> Show hints again)
 
 ### 🚀 Performance Optimizations
 - ✅ **Async-First API** - 30-50% UI responsiveness improvement
