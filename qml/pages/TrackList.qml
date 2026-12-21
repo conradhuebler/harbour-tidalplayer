@@ -573,6 +573,8 @@ Item {
                         Button {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Cancel")
+                            icon.source: "image://theme/icon-m-cancel"
+                            icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                             preferredWidth: Theme.buttonWidthSmall
                             onClicked: {
                                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
@@ -587,6 +589,8 @@ Item {
                         Button {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Delete")
+                            icon.source: "image://theme/icon-m-delete"
+                            icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                             preferredWidth: Theme.buttonWidthSmall
                             onClicked: {
                                 var trackId = playlistManager.requestPlaylistItem(model.index)

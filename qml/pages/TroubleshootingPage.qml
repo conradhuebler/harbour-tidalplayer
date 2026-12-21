@@ -85,8 +85,10 @@ Page {
 
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Reconnect to Tidal")
+                icon.source: "image://theme/icon-m-reload"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: tidalApi.loginTrue
                 onClicked: {
                     authManager.checkAndLogin()
@@ -107,8 +109,10 @@ Page {
 
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Clear cache")
+                icon.source: "image://theme/icon-m-clear"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 onClicked: {
                     cacheManager.clearCache()
                     if (applicationWindow.personalPage
@@ -129,8 +133,10 @@ Page {
 
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Reset audio players")
+                icon.source: "image://theme/icon-m-refresh"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: tidalApi.loginTrue
                 onClicked: {
                     if (applicationWindow.mediaController && applicationWindow.mediaController.dualAudioManager) {
@@ -251,6 +257,9 @@ Page {
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Remove all addresses")
+                preferredWidth: Theme.buttonWidthMedium
+                icon.source: "image://theme/icon-m-delete"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: applicationWindow.settings.getEmailHistory().length > 0
                 onClicked: {
                     var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/ConfirmationDialog.qml"), {

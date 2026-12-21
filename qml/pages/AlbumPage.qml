@@ -238,15 +238,19 @@ Page {
             }
 
             Button {
-                preferredWidth: Theme.buttonWidthSmall
+                width: (albumControlBar.width - albumControlBar.spacing) / 2
                 text: qsTr("Play")
+                icon.source: "image://theme/icon-m-play"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 enabled: albumData !== null
                 onClicked: playlistManager.replaceWithAlbum(albumId)
             }
 
             Button {
-                preferredWidth: Theme.buttonWidthMedium
+                width: (albumControlBar.width - albumControlBar.spacing) / 2
                 text: qsTr("Add to queue")
+                icon.source: "image://theme/icon-m-add"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 enabled: albumData !== null
                 onClicked: playlistManager.appendAlbum(albumId)
             }

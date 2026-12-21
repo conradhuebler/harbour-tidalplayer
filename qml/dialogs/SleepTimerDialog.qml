@@ -49,6 +49,8 @@ Dialog {
                 Button {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("Cancel timer")
+                    icon.source: "image://theme/icon-m-cancel"
+                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                     preferredWidth: Theme.buttonWidthMedium
                     onClicked: {
                         applicationWindow.cancelSleepTimer()

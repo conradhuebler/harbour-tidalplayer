@@ -138,6 +138,7 @@ Page {
                   Component.onCompleted: currentIndex = initialPage
 
                   delegate: Loader {
+                      clip: true   // the home cover flow must not draw into the next tab
                       width: swipeView.itemWidth
                       height: swipeView.height
                       asynchronous: true

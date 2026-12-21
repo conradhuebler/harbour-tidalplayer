@@ -220,8 +220,10 @@ Page {
             SilicaListView {
                 id: albumsView
                 width: parent.width
-                height: Math.min(Theme.itemSizeLarge * 3,
-                                 Math.round(artistPage.uiHeight * 0.42))
+                // cover + room for a title of up to three lines. - Claude Generated
+                readonly property real coverSize: Theme.itemSizeLarge * 2 - 2 * Theme.paddingSmall
+                readonly property real nameHeight: Math.ceil(Theme.fontSizeSmall * 1.3) * 3
+                height: coverSize + Theme.paddingMedium + nameHeight + 3 * Theme.paddingSmall
                 orientation: ListView.Horizontal
                 clip: true
                 spacing: Theme.paddingMedium
@@ -252,7 +254,7 @@ Page {
                             font.pixelSize: Theme.fontSizeSmall
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            maximumLineCount: 2
+                            maximumLineCount: 3
                         }
                     }
 
@@ -276,14 +278,20 @@ Page {
 
                 Button {
                     id: playButton
-                    text: qsTr("Play top %n tracks", "", topTracks.model.count)
+                    text: qsTr("Top tracks")
+                    width: (artistControlBar.width - artistControlBar.spacing) / 2
+                    icon.source: "image://theme/icon-m-play"
+                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                     enabled: topTracks.model.count > 0
                     onClicked: playlistManager.replaceWithArtistTopTracks(artistId)
                 }
 
                 Button {
                     id: playRadioButton
-                    text: qsTr("Play radio")
+                    text: qsTr("Radio")
+                    width: (artistControlBar.width - artistControlBar.spacing) / 2
+                    icon.source: "image://theme/icon-m-play"
+                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                     onClicked: playlistManager.replaceWithArtistRadio(artistId)
                 }
             }
@@ -310,8 +318,10 @@ Page {
             SilicaListView {
                 id: simartistView
                 width: parent.width
-                height: Math.min(Theme.itemSizeLarge * 2.5,
-                                 Math.round(artistPage.uiHeight * 0.36))
+                // cover + room for a name of up to three lines. - Claude Generated
+                readonly property real coverSize: Theme.itemSizeLarge * 2 - 2 * Theme.paddingSmall
+                readonly property real nameHeight: Math.ceil(Theme.fontSizeSmall * 1.3) * 3
+                height: coverSize + Theme.paddingMedium + nameHeight + 3 * Theme.paddingSmall
                 orientation: ListView.Horizontal
                 clip: true
                 spacing: Theme.paddingMedium
@@ -342,7 +352,7 @@ Page {
                             font.pixelSize: Theme.fontSizeSmall
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            maximumLineCount: 2
+                            maximumLineCount: 3
                         }
                     }
 

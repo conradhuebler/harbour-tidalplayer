@@ -90,8 +90,10 @@ Page {
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: qsTr("Log in with Tidal")
+                icon.source: "image://theme/icon-m-enter-accept"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: !tidalApi.loginTrue
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 onClicked: pageStack.push(Qt.resolvedUrl("../dialogs/OAuth.qml"))
             }
 
@@ -295,8 +297,10 @@ Page {
 
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Arrange home screen…")
+                icon.source: "image://theme/icon-m-edit"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: tidalApi.loginTrue
                 onClicked: pageStack.push(Qt.resolvedUrl("HomescreenLayout.qml"))
             }
@@ -351,8 +355,10 @@ Page {
 
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Log out")
+                icon.source: "image://theme/icon-m-cancel"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 visible: tidalApi.loginTrue
                 color: Theme.errorColor
                 onClicked: {
@@ -382,8 +388,10 @@ Page {
             // TROUBLESHOOTING
             Button {
                 anchors.horizontalCenter: parent.horizontalCenter
-                preferredWidth: Theme.buttonWidthLarge
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Troubleshooting…")
+                icon.source: "image://theme/icon-m-diagnostic"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 onClicked: pageStack.push(Qt.resolvedUrl("TroubleshootingPage.qml"))
             }
         }

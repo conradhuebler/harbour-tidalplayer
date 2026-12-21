@@ -99,6 +99,8 @@ Item {
             Button {
                 visible: header.showPlay && !header.collapsed
                 text: header.playText
+                icon.source: "image://theme/icon-m-play"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 preferredWidth: Theme.buttonWidthSmall
                 onClicked: header.playClicked()
             }

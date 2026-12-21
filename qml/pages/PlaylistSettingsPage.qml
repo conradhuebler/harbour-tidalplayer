@@ -90,6 +90,48 @@ Page {
 
     readonly property int pendingChanges: entry ? playlistSync.pendingChanges(entry) : 0
 
+    readonly property bool canDelete: onDevice || (onTidal && ownPlaylist)
+    readonly property bool canRename: onDevice || ownPlaylist
+    readonly property string stateText: linked ? qsTr("Synchronized with Tidal")
+                                        : onTidal ? qsTr("On Tidal") : qsTr("On this device")
+
+    // The rarely needed actions live in the pull-down menu, the page itself
+    // shows where the playlist is and what keeps it in step. - Claude Generated
+    function rename() {
+        var dlg = pageStack.push(Qt.resolvedUrl("../dialogs/PlaylistNameDialog.qml"),
+                                 { dialogTitle: qsTr("Rename playlist"), initialName: page.playlistTitle,
+                                   acceptLabel: qsTr("Rename"), checkDeviceNames: page.onDevice })
+        dlg.accepted.connect(function() {
+            var newName = dlg.name
+            if (page.onDevice && !playlistStorage.renamePlaylist(page.localName, newName)) {
+                applicationWindow.showInfoNotification(qsTr("Playlist"),
+                    qsTr("There is already a playlist called “%1” on this device").arg(newName))
+                return
+            }
+            if (page.onTidal && page.ownPlaylist) tidalApi.editPlaylist(page.playlistId, newName)
+            page.playlistTitle = newName
+        })
+    }
+
+    function stopSynchronizing() {
+        confirm(qsTr("Stop synchronizing"),
+            qsTr("“%1” stays on Tidal and on this device as two separate playlists. Changes are no longer copied.").arg(page.playlistTitle)
+            + (page.pendingChanges > 0 ? " " + qsTr("%n change(s) on this device have not been sent to Tidal.", "", page.pendingChanges) : ""),
+            qsTr("Stop"), function() { playlistStorage.unlinkPlaylist(page.localName) })
+    }
+
+    function deletePlaylist() {
+        var dlg = pageStack.push(Qt.resolvedUrl("../dialogs/DeletePlaylistDialog.qml"), {
+            playlistTitle: page.playlistTitle, onDevice: page.onDevice,
+            onTidal: page.onTidal && page.ownPlaylist, pending: page.pendingChanges })
+        dlg.accepted.connect(function() {
+            var scope = dlg.scope
+            // the device side first: the page turns into the Tidal one, and is left when that is gone too
+            if (scope === 0 || scope === 2) playlistManager.deleteSavedPlaylist(page.localName)
+            if (scope === 1 || scope === 2) tidalApi.deletePlaylist(page.playlistId)
+        })
+    }
+
     SilicaFlickable {
         anchors {
             fill: parent
@@ -98,30 +140,41 @@ Page {
         }
         contentHeight: column.height + Theme.paddingLarge
 
+        PullDownMenu {
+            MenuItem {
+                text: qsTr("Delete…")
+                visible: page.canDelete
+                onClicked: page.deletePlaylist()
+            }
+            MenuItem {
+                text: qsTr("Stop synchronizing")
+                visible: page.linked
+                onClicked: page.stopSynchronizing()
+            }
+            MenuItem {
+                text: qsTr("Rename…")
+                visible: page.canRename
+                onClicked: page.rename()
+            }
+        }
+
         Column {
             id: column
             width: parent.width
-            spacing: Theme.paddingSmall
+            spacing: Theme.paddingMedium
 
             PageHeader {
-                title: qsTr("Playlist settings")
-                description: page.playlistTitle
+                title: page.playlistTitle
+                description: page.stateText
             }
 
-            // ---- location -------------------------------------------------------------------------
-            SectionHeader { text: qsTr("Location") }
-
-            DetailItem {
-                label: qsTr("Kept")
-                value: page.linked ? qsTr("Synchronized with Tidal")
-                       : page.onTidal ? qsTr("On Tidal") : qsTr("On this device")
-            }
+            // ---- synchronized ---------------------------------------------------------------------------
             DetailItem {
                 visible: page.linked && page.entry !== null
                 label: qsTr("Last synchronized")
                 value: page.entry && page.entry.syncedAt > 0
                        ? Format.formatDate(new Date(page.entry.syncedAt), Formatter.DurationElapsed)
-                       : qsTr("not synchronized yet")
+                       : qsTr("not yet")
             }
             DetailItem {
                 visible: page.linked && page.pendingChanges > 0
@@ -129,62 +182,62 @@ Page {
                 value: qsTr("%n change(s)", "", page.pendingChanges)
             }
 
-            // ---- synchronized ------------------------------------------------------------------------
-            SectionHeader { text: qsTr("Synchronization"); visible: page.linked }
+            Label {
+                visible: page.linked
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryColor
+                text: qsTr("Tracks added on one side are added on the other, removed tracks are removed on both. The order from Tidal is kept; new tracks from this device go to the end.")
+            }
+
+            Button {
+                visible: page.linked
+                anchors.horizontalCenter: parent.horizontalCenter
+                preferredWidth: Theme.buttonWidthMedium
+                text: playlistSync.busy ? qsTr("Synchronizing…") : qsTr("Synchronize now")
+                icon.source: "image://theme/icon-m-sync"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                enabled: !playlistSync.busy && tidalApi.loginTrue
+                onClicked: playlistSync.sync(page.localName)
+            }
 
             TextSwitch {
                 visible: page.linked
                 text: qsTr("Check Tidal automatically")
-                description: qsTr("Looks for changes made elsewhere when the app starts and every ten minutes while it is open. Changes you make here are always sent right away. If more than half of a playlist would be removed, it stops and asks you.")
+                description: qsTr("At app start and every ten minutes while it is open. Your own changes are always sent at once. If more than half of the playlist would be removed, the app asks first.")
                 checked: page.entry ? page.entry.autoSync : false
                 automaticCheck: false
                 onClicked: playlistStorage.setAutoSync(page.localName, !checked)
             }
 
-            Label {
-                visible: page.linked
-                x: Theme.horizontalPageMargin
-                width: parent.width - 2 * x
-                wrapMode: Text.Wrap
-                font.pixelSize: Theme.fontSizeExtraSmall
-                color: Theme.secondaryColor
-                text: qsTr("What was added on one side is added on the other, what was removed on one side is removed on the other. Tidal's order is kept; new tracks from this device go to the end.")
-            }
-
-            Button {
-                visible: page.linked
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: playlistSync.busy ? qsTr("Synchronizing…") : qsTr("Synchronize now")
-                enabled: !playlistSync.busy && tidalApi.loginTrue
-                onClicked: playlistSync.sync(page.localName)
-            }
-
-            Button {
-                visible: page.linked
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Stop synchronizing")
-                onClicked: page.confirm(qsTr("Stop synchronizing"),
-                    qsTr("“%1” stays on Tidal and on this device as two separate playlists. Changes are no longer copied.").arg(page.playlistTitle)
-                    + (page.pendingChanges > 0 ? " " + qsTr("%n change(s) on this device have not been sent to Tidal.", "", page.pendingChanges) : ""),
-                    qsTr("Stop"), function() { playlistStorage.unlinkPlaylist(page.localName) })
-            }
-
             // ---- device only: put it on Tidal ----------------------------------------------------------
-            SectionHeader { text: qsTr("Tidal"); visible: page.onDevice && !page.onTidal }
-
             Label {
                 visible: page.onDevice && !page.onTidal
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * x
                 wrapMode: Text.Wrap
-                font.pixelSize: Theme.fontSizeExtraSmall
+                font.pixelSize: Theme.fontSizeSmall
                 color: Theme.secondaryColor
-                text: qsTr("Creates “%1” in your Tidal account and keeps both in step: changes on either side are copied to the other.").arg(page.playlistTitle)
+                text: qsTr("This playlist exists only on this device. Put it on Tidal to use it elsewhere.")
+            }
+
+            Button {
+                visible: page.onDevice && !page.onTidal
+                anchors.horizontalCenter: parent.horizontalCenter
+                preferredWidth: Theme.buttonWidthMedium
+                text: qsTr("Synchronize with Tidal")
+                icon.source: "image://theme/icon-m-sync"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                enabled: !playlistSync.busy && tidalApi.loginTrue
+                onClicked: playlistSync.upload(page.localName, page.uploadAuto)
             }
 
             TextSwitch {
                 visible: page.onDevice && !page.onTidal
-                text: qsTr("Check Tidal automatically afterwards")
+                text: qsTr("Check Tidal automatically")
+                description: qsTr("Keeps both copies in step: changes on either side are copied to the other.")
                 checked: page.uploadAuto
                 onClicked: page.uploadAuto = checked
             }
@@ -192,69 +245,59 @@ Page {
             Button {
                 visible: page.onDevice && !page.onTidal
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Synchronize with Tidal")
-                enabled: !playlistSync.busy && tidalApi.loginTrue
-                onClicked: playlistSync.upload(page.localName, page.uploadAuto)
-            }
-
-            Button {
-                visible: page.onDevice && !page.onTidal
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Copy to Tidal")
+                preferredWidth: Theme.buttonWidthMedium
+                text: qsTr("Copy to Tidal once")
+                icon.source: "image://theme/icon-m-cloud-upload"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 enabled: !playlistSync.busy && tidalApi.loginTrue && page.entry !== null
                 onClicked: playlistSync.createRemote(page.playlistTitle, page.entry.tracks)
             }
 
             // ---- Tidal only: bring it to the device -------------------------------------------------------
-            SectionHeader { text: qsTr("This device"); visible: page.onTidal && !page.onDevice }
-
-            TextSwitch {
-                visible: page.onTidal && !page.onDevice && page.ownPlaylist
-                text: qsTr("Check Tidal automatically afterwards")
-                checked: page.uploadAuto
-                onClicked: page.uploadAuto = checked
+            Label {
+                visible: page.onTidal && !page.onDevice
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryColor
+                text: page.ownPlaylist
+                      ? qsTr("This playlist is on Tidal only. Bring it to this device to use it offline in the queue and edit it here.")
+                      : qsTr("This playlist belongs to someone else. You can copy it to this device, but it cannot be kept in step.")
             }
 
             // only the user's own playlists can be written back, so only those can be synchronized
             Button {
                 visible: page.onTidal && !page.onDevice && page.ownPlaylist
                 anchors.horizontalCenter: parent.horizontalCenter
+                preferredWidth: Theme.buttonWidthMedium
                 text: qsTr("Synchronize with this device")
+                icon.source: "image://theme/icon-m-sync"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 enabled: !playlistSync.busy && tidalApi.loginTrue
                 onClicked: playlistSync.download(page.playlistId, page.playlistTitle, true, page.uploadAuto)
             }
+
+            TextSwitch {
+                visible: page.onTidal && !page.onDevice && page.ownPlaylist
+                text: qsTr("Check Tidal automatically")
+                description: qsTr("Keeps both copies in step: changes on either side are copied to the other.")
+                checked: page.uploadAuto
+                onClicked: page.uploadAuto = checked
+            }
+
             Button {
                 visible: page.onTidal && !page.onDevice
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Copy to this device")
+                preferredWidth: Theme.buttonWidthMedium
+                text: qsTr("Copy to this device once")
+                icon.source: "image://theme/icon-m-cloud-download"
+                icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                 enabled: !playlistSync.busy && tidalApi.loginTrue
                 onClicked: playlistSync.download(page.playlistId, page.playlistTitle, false, false)
             }
 
-            // ---- name and visibility ---------------------------------------------------------------------------
-            SectionHeader { text: qsTr("Playlist"); visible: page.onDevice || page.ownPlaylist }
-
-            Button {
-                visible: page.onDevice || page.ownPlaylist
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Rename…")
-                onClicked: {
-                    var dlg = pageStack.push(Qt.resolvedUrl("../dialogs/PlaylistNameDialog.qml"),
-                                             { dialogTitle: qsTr("Rename playlist"), initialName: page.playlistTitle,
-                                               acceptLabel: qsTr("Rename"), checkDeviceNames: page.onDevice })
-                    dlg.accepted.connect(function() {
-                        var newName = dlg.name
-                        if (page.onDevice && !playlistStorage.renamePlaylist(page.localName, newName)) {
-                            applicationWindow.showInfoNotification(qsTr("Playlist"),
-                                qsTr("There is already a playlist called “%1” on this device").arg(newName))
-                            return
-                        }
-                        if (page.onTidal && page.ownPlaylist) tidalApi.editPlaylist(page.playlistId, newName)
-                        page.playlistTitle = newName
-                    })
-                }
-            }
-
+            // ---- visibility ---------------------------------------------------------------------------------
             TextSwitch {
                 visible: page.onTidal && page.ownPlaylist
                 text: qsTr("Public on Tidal")
@@ -262,26 +305,6 @@ Page {
                 checked: page.isPublic
                 automaticCheck: false
                 onClicked: tidalApi.setPlaylistPublic(page.playlistId, !checked)
-            }
-
-            // ---- delete -----------------------------------------------------------------------------------------------
-            SectionHeader { text: qsTr("Delete"); visible: page.onDevice || (page.onTidal && page.ownPlaylist) }
-
-            Button {
-                visible: page.onDevice || (page.onTidal && page.ownPlaylist)
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: qsTr("Delete…")
-                onClicked: {
-                    var dlg = pageStack.push(Qt.resolvedUrl("../dialogs/DeletePlaylistDialog.qml"), {
-                        playlistTitle: page.playlistTitle, onDevice: page.onDevice,
-                        onTidal: page.onTidal && page.ownPlaylist, pending: page.pendingChanges })
-                    dlg.accepted.connect(function() {
-                        var scope = dlg.scope
-                        // the device side first: the page turns into the Tidal one, and is left when that is gone too
-                        if (scope === 0 || scope === 2) playlistManager.deleteSavedPlaylist(page.localName)
-                        if (scope === 1 || scope === 2) tidalApi.deletePlaylist(page.playlistId)
-                    })
-                }
             }
         }
 

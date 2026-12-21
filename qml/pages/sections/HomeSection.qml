@@ -114,7 +114,7 @@ Column {
         id: theList
         width: parent.width
         visible: !section.coverFlow
-        height: section.coverFlow ? 0 : section.shelfHeight
+        height: section.coverFlow ? 0 : theList.tileHeight
     }
 
     // Loader, not just a hidden item: a PathView keeps its delegates alive
@@ -125,6 +125,7 @@ Column {
         height: section.coverFlow ? section.shelfHeight : 0
         active: section.coverFlow
         visible: section.coverFlow
+        clip: true
         sourceComponent: coverFlowComponent
     }
 

@@ -912,6 +912,9 @@ ApplicationWindow
                         Button {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: qsTr("Close App")
+                            preferredWidth: Theme.buttonWidthMedium
+                            icon.source: "image://theme/icon-m-dismiss"
+                            icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
                             onClicked: {
                                 Qt.quit()
                             }

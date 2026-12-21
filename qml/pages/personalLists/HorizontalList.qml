@@ -307,6 +307,13 @@ SilicaListView {
     orientation: ListView.Horizontal
     clip: true
     spacing: Theme.paddingMedium
+
+    // Height one tile needs: cover, a title of two lines and a subtitle line.
+    // - Claude Generated
+    readonly property real tileHeight: (Theme.itemSizeLarge * 2 - 2 * Theme.paddingSmall)
+                                       + 2 * Theme.paddingSmall + 2 * Theme.paddingMedium
+                                       + Math.ceil(Theme.fontSizeSmall * 1.3) * 2
+                                       + Math.ceil(Theme.fontSizeExtraSmall * 1.3)
     // Silica's default is Theme.itemSizeMedium * 8, i.e. several extra tiles
     // kept alive on each side of a shelf - times nine shelves. One viewport is
     // enough to flick smoothly. - Claude Generated
@@ -371,6 +378,8 @@ SilicaListView {
                             // overflows - one framebuffer per cover title.
                             // - Claude Generated
                             truncationMode: TruncationMode.Elide
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             horizontalAlignment: Text.AlignHCenter
                             visible: !delegateItem.menuOpen
                         }
