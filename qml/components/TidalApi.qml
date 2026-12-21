@@ -1175,6 +1175,7 @@ Item {
         "mix":              "tidal.Tidaler.playMix",
         "artist_top":       "tidal.Tidaler.playArtistTracks",
         "artist_radio":     "tidal.Tidaler.playArtistRadio",
+        "continue":         "tidal.Tidaler.playContinuation",
     })
 
     function loadCollection(source, id, mode) {

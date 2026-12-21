@@ -575,6 +575,147 @@ Client.prototype.similarArtists = function(id, cb) {
     });
 };
 
+Client.prototype.trackRadio = function(id, cb) {
+    this.get("tracks/" + id + "/radio", { limit: 50 }, function(err, j) {
+        cb(err, err ? null : mapList(j.items, trackInfo));
+    });
+};
+
+// ----- keep playing after the queue --------------------------------------------
+// Tracks to continue a queue with. spec: {
+//   kinds:   ["radio","similar","albums","stations","playlists","suggestions"]
+//   weights: {kind: share}  optional; kinds with 0 are left out, the rest come in shares
+//   seed:    {trackid, artistid, albumid}   the track the queue ended on
+//   exclude: {trackid: true, ...}           what must not come again
+//   count:   how many tracks at most (default 15)
+//   shuffle: mix the result
+// }
+// Sources are tried in random order until one gives tracks that are new;
+// cb(err, tracks, kindUsed). `rnd` is injectable for tests (default Math.random).
+var CONTINUE_KINDS = ["radio", "similar", "albums", "stations", "playlists", "suggestions"];
+
+function pickRandom(list, rnd) {
+    return list.length ? list[Math.floor(rnd() * list.length) % list.length] : null;
+}
+
+function shuffled(list, rnd) {
+    var a = list.slice(), i, j, t;
+    for (i = a.length - 1; i > 0; i--) {
+        j = Math.floor(rnd() * (i + 1));
+        t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+}
+
+// Random order in which the heavier a kind's share, the earlier it tends to come.
+function weightedOrder(kinds, weights, rnd) {
+    var left = kinds.slice(), out = [];
+    while (left.length) {
+        var total = 0, i;
+        for (i = 0; i < left.length; i++) total += weights[left[i]];
+        var r = rnd() * total, acc = 0, pick = left.length - 1;
+        for (i = 0; i < left.length; i++) {
+            acc += weights[left[i]];
+            if (r < acc) { pick = i; break; }
+        }
+        out.push(left.splice(pick, 1)[0]);
+    }
+    return out;
+}
+
+Client.prototype._continuationTracks = function(kind, seed, rnd, cb) {
+    var self = this;
+    function fromEntry(e) {
+        if (!e) { cb(null, []); return; }
+        if (e.kind === "mix") self.mix(e.info.mixid, function(err, m) { cb(err, m ? m.tracks : []); });
+        else if (e.kind === "playlist") self.playlistTracks(e.info.playlistid, cb);
+        else if (e.kind === "album") self.albumTracks(e.info.albumid, cb);
+        else cb(null, []);
+    }
+    if (kind === "radio") {
+        if (!seed.trackid) { cb(null, []); return; }
+        this.trackRadio(seed.trackid, cb);
+    } else if (kind === "similar") {
+        if (!seed.artistid) { cb(null, []); return; }
+        this.similarArtists(seed.artistid, function(err, artists) {
+            if (err) { cb(err); return; }
+            var a = pickRandom(artists || [], rnd);
+            if (!a) { cb(null, []); return; }
+            self.artistTopTracks(a.artistid, cb);
+        });
+    } else if (kind === "albums") {
+        if (!seed.artistid) { cb(null, []); return; }
+        this.artistAlbums(seed.artistid, function(err, albums) {
+            if (err) { cb(err); return; }
+            var others = [], i;
+            for (i = 0; i < (albums || []).length; i++)
+                if (String(albums[i].albumid) !== String(seed.albumid)) others.push(albums[i]);
+            var al = pickRandom(others, rnd);
+            if (!al) { cb(null, []); return; }
+            self.albumTracks(al.albumid, cb);
+        });
+    } else if (kind === "stations") {
+        this.pageItems("pages/SUGGESTED_RADIOS_MIXES/view-all", {}, function(err, entries) {
+            if (err) { cb(err); return; }
+            var mixes = [], i;
+            for (i = 0; i < (entries || []).length; i++) if (entries[i].kind === "mix") mixes.push(entries[i]);
+            fromEntry(pickRandom(mixes, rnd));
+        });
+    } else if (kind === "playlists") {
+        this.userPlaylists(function(err, lists) {
+            if (err) { cb(err); return; }
+            var usable = [], i;
+            for (i = 0; i < (lists || []).length; i++) if (lists[i].num_tracks > 0) usable.push(lists[i]);
+            var p = pickRandom(usable, rnd);
+            fromEntry(p ? { kind: "playlist", info: p } : null);
+        });
+    } else if (kind === "suggestions") {
+        this.homeItems(function(err, entries) {
+            if (err) { cb(err); return; }
+            var usable = [], i;
+            for (i = 0; i < (entries || []).length; i++) {
+                var k = entries[i].kind;
+                if (k === "mix" || k === "playlist" || k === "album") usable.push(entries[i]);
+            }
+            fromEntry(pickRandom(usable, rnd));
+        });
+    } else {
+        cb(null, []);
+    }
+};
+
+Client.prototype.continuation = function(spec, cb, rnd) {
+    var self = this;
+    rnd = rnd || Math.random;
+    var seed = spec.seed || {}, exclude = spec.exclude || {}, count = spec.count || 15;
+    var kinds = [], i;
+    var weights = spec.weights || null;      // {kind: share}; without it all kinds count the same
+    for (i = 0; i < (spec.kinds || []).length; i++)
+        if (CONTINUE_KINDS.indexOf(spec.kinds[i]) >= 0 && (!weights || weights[spec.kinds[i]] > 0))
+            kinds.push(spec.kinds[i]);
+    if (!kinds.length) { cb(null, [], ""); return; }
+    kinds = weights ? weightedOrder(kinds, weights, rnd) : shuffled(kinds, rnd);
+    var attempt = 0, lastErr = null;
+    function next() {
+        if (attempt >= kinds.length || attempt >= 3) { cb(lastErr, [], ""); return; }
+        var kind = kinds[attempt++];
+        self._continuationTracks(kind, seed, rnd, function(err, tracks) {
+            if (err) lastErr = err;
+            var fresh = [], seen = {}, k;
+            for (k = 0; k < (tracks || []).length; k++) {
+                var id = String(tracks[k].trackid);
+                if (exclude[id] || seen[id]) continue;
+                seen[id] = true;
+                fresh.push(tracks[k]);
+            }
+            if (!fresh.length) { next(); return; }
+            if (spec.shuffle) fresh = shuffled(fresh, rnd);
+            cb(null, fresh.slice(0, count), kind);
+        });
+    }
+    next();
+};
+
 // Stream URL of a track: result {url}. Hi-Res (HI_RES_LOSSLESS) arrives as a
 // DASH manifest -> data: URL when `dashAsDataUrl` is set; in every other case
 // (not enabled, manifest request failed) the LOSSLESS URL is used instead.

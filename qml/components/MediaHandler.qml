@@ -136,6 +136,11 @@ Item {
                 deferredNextConnections.target = playlistManager
                 return
             }
+            // Opt-in: carry on with similar music instead of stopping.
+            if (playlistManager.continueQueue()) {
+                deferredNextConnections.target = playlistManager
+                return
+            }
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                 console.log("MediaHandler: Playlist finished")
             playlistManager.playlistFinished()

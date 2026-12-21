@@ -1,5 +1,6 @@
 import QtQuick 2.0
 import QtFeedback 5.0
+import "continueweights.js" as CW
 
 Item {
     id: root
@@ -459,6 +460,54 @@ Item {
         tidalApi.loadCollection(kind, id, mode)
     }
 
+    // Keep playing after the last track (opt-in, Settings -> Queue). The tracks
+    // come from the sources the user ticked; one of them is picked at random and
+    // what is already in the queue is left out. Returns true when a request went
+    // out: the caller then waits for it like for any collection load.
+    // - Claude Generated
+    property double _lastContinueAt: 0
+
+    function continueQueue() {
+        var s = applicationWindow.settings
+        if (!s.autoContinue || !isAuthenticated() || isLoadingCollection || playlist.length === 0)
+            return false
+        var weights = CW.parse(s.autoContinueWeights)
+        var kinds = CW.active(weights)
+        if (kinds.length === 0)
+            return false
+        if (Date.now() - _lastContinueAt < 15000)
+            return false
+        _lastContinueAt = Date.now()
+        var last = String(playlist[playlist.length - 1])
+        var info = cacheManager.peekTrack(last)
+        var exclude = ({})
+        for (var i = 0; i < playlist.length; i++)
+            exclude[String(playlist[i])] = true
+        var spec = {
+            kinds: kinds,
+            weights: weights,
+            seed: { trackid: last,
+                    artistid: info && info.artistid ? String(info.artistid) : "",
+                    albumid: info && info.albumid ? info.albumid : 0 },
+            exclude: exclude,
+            count: 15,
+            shuffle: s.autoContinueShuffle !== false
+        }
+        if (s.debugLevel >= 1)
+            console.log("PlaylistManager: keep playing, sources", kinds.join(","), "after", last)
+        isLoadingCollection = true
+        loadingWatchdog.restart()
+        tidalApi.loadCollection("continue", JSON.stringify(spec), "append")
+        return true
+    }
+
+    // The last track has just started: fetch what follows now, so that it is
+    // there when the track ends and playback does not stop in between.
+    onCurrentTrackChanged: {
+        if (currentIndex >= 0 && currentIndex === playlist.length - 1)
+            continueQueue()
+    }
+
     // Safety net: if the backend never answers, do not stay "loading" forever.
     Timer {
         id: loadingWatchdog
@@ -503,6 +552,11 @@ Item {
         } else if (mode === "append" || mode === "queue") {
             var firstAppendedIdx = playlist.length
             var queueWasIdle = currentIndex < 0
+            if (payload.source === "continue") {
+                // the saved playlist the queue came from must not grow by itself
+                _detachFromSavedPlaylist()
+                applicationWindow.showNotice(qsTr("Queue continued"), qsTr("%n track(s) added", "", trackIds.length))
+            }
             appendTracksBatch(trackIds)
             if (queueWasIdle && applicationWindow.settings.autoPlayOnAppendWhenIdle) {
                 playPosition(firstAppendedIdx)

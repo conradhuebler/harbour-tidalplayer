@@ -367,6 +367,22 @@ QtObject {
     function playMix(id, mode) {
         _load("mix", id, function(cb) { client.mix(id, function(e, m) { cb(e, m && m.tracks) }) }, mode)
     }
+    // Keep playing after the queue: `specJson` is the JSON of the spec of
+    // Client.continuation (kinds, seed, exclude, count, shuffle). The answer is an
+    // ordinary playlist_load batch, source "continue", source_id = the kind used.
+    function playContinuation(specJson, mode) {
+        var spec = {}
+        try { spec = JSON.parse(specJson) } catch (e) { spec = {} }
+        client.continuation(spec, function(err, tracks, kind) {
+            if (err && !tracks.length) root.printConsole("Continuation failed: " + _message(err))
+            if (!tracks.length) {
+                root.playlist_load({ source: "continue", source_id: "", mode: mode || "append",
+                                     track_ids: [], start_track_id: "", failed: true })
+                return
+            }
+            _sendPlaylistLoad("continue", kind, tracks, mode || "append", "")
+        })
+    }
     function playAlbumTracks(id, mode) {
         _load("album", id, function(cb) { client.albumTracks(id, cb) }, mode)
     }

@@ -1,5 +1,6 @@
 import QtQuick 2.0
 import Sailfish.Silica 1.0
+import "../components/continueweights.js" as CW
 import Nemo.Configuration 1.0
 
 import "../components/"
@@ -41,6 +42,28 @@ Page {
         id: homeCoverFlowConfig
         key: "/homeCoverFlow"
         defaultValue: false
+    }
+
+    ConfigurationValue {
+        id: autoContinueConfig
+        key: "/autoContinue"
+        defaultValue: false
+    }
+
+    ConfigurationValue {
+        id: autoContinueShuffleConfig
+        key: "/autoContinueShuffle"
+        defaultValue: true
+    }
+
+    ContinueNames { id: continueNames }
+
+    // "Similar tracks 60 %, Similar artists 40 %" - for the line under the button
+    function continueSummary(text) {
+        var w = CW.parse(text), keys = CW.active(w), out = []
+        for (var i = 0; i < keys.length; ++i)
+            out.push(continueNames.label(keys[i]) + " " + w[keys[i]] + " %")
+        return out.join(", ")
     }
 
     SilicaFlickable {
@@ -248,6 +271,46 @@ Page {
                 checked: applicationWindow.settings.hide_player
                 onClicked: {
                     applicationWindow.settings.hide_player = hidePlayerOnFinished.checked
+                }
+            }
+
+            TextSwitch {
+                id: autoContinue
+                visible: tidalApi.loginTrue
+                text: qsTr("Keep playing")
+                description: qsTr("When the last track starts, add similar music so the queue does not run dry. Off: playback stops at the end of the queue.")
+                checked: applicationWindow.settings.autoContinue
+                onClicked: {
+                    applicationWindow.settings.autoContinue = autoContinue.checked
+                    autoContinueConfig.value = autoContinue.checked
+                }
+            }
+
+            Label {
+                visible: tidalApi.loginTrue && autoContinue.checked
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeSmall
+                color: Theme.secondaryColor
+                text: qsTr("Each time, one source is picked at random, the more share it has the more often.")
+            }
+
+            ValueButton {
+                id: continueSourcesButton
+                visible: tidalApi.loginTrue && autoContinue.checked
+                label: qsTr("Sources and shares")
+                value: page.continueSummary(applicationWindow.settings.autoContinueWeights)
+                onClicked: pageStack.push(Qt.resolvedUrl("../dialogs/ContinueSourcesDialog.qml"))
+            }
+
+            TextSwitch {
+                visible: tidalApi.loginTrue && autoContinue.checked
+                text: qsTr("Shuffle the added tracks")
+                checked: applicationWindow.settings.autoContinueShuffle
+                onClicked: {
+                    applicationWindow.settings.autoContinueShuffle = checked
+                    autoContinueShuffleConfig.value = checked
                 }
             }
 

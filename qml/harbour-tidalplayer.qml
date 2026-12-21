@@ -65,6 +65,12 @@ ApplicationWindow
         property bool artworkEffects: true   // rounded corners, shadows, reflections
         property bool blurBackdrops: true    // blurred artwork behind headers/player
         property bool homeCoverFlow: false   // homescreen shelves as a cover flow
+
+        // Keep playing after the last track (opt-in)
+        property bool autoContinue: false
+        // shares of the sources in percent, "radio:50,similar:50" (see continueweights.js)
+        property string autoContinueWeights: "radio:50,similar:50"
+        property bool autoContinueShuffle: true
         property var emailHistory: [] // List of previously used email addresses
         
         // Email history management functions
@@ -460,6 +466,24 @@ ApplicationWindow
         id: homeCoverFlowConfig
         key : "/homeCoverFlow"
         defaultValue: false
+    }
+
+    ConfigurationValue {
+        id: autoContinueConfig
+        key : "/autoContinue"
+        defaultValue: false
+    }
+
+    ConfigurationValue {
+        id: autoContinueWeightsConfig
+        key : "/autoContinueWeights"
+        defaultValue: "radio:50,similar:50"
+    }
+
+    ConfigurationValue {
+        id: autoContinueShuffleConfig
+        key : "/autoContinueShuffle"
+        defaultValue: true
     }
 
     ConfigurationValue {
@@ -1225,6 +1249,9 @@ ApplicationWindow
             artworkEffectsConfig.value = applicationWindow.settings.artworkEffects
             blurBackdropsConfig.value = applicationWindow.settings.blurBackdrops
             homeCoverFlowConfig.value = applicationWindow.settings.homeCoverFlow
+            autoContinueConfig.value = applicationWindow.settings.autoContinue
+            autoContinueWeightsConfig.value = applicationWindow.settings.autoContinueWeights
+            autoContinueShuffleConfig.value = applicationWindow.settings.autoContinueShuffle
             try {
                 homescreenSectionOrderConfig.value = JSON.stringify(applicationWindow.settings.homescreenSectionOrder || [])
             } catch (e) {
@@ -1318,6 +1345,9 @@ ApplicationWindow
         applicationWindow.settings.artworkEffects = artworkEffectsConfig.value
         applicationWindow.settings.blurBackdrops = blurBackdropsConfig.value
         applicationWindow.settings.homeCoverFlow = homeCoverFlowConfig.value
+        applicationWindow.settings.autoContinue = autoContinueConfig.value
+        applicationWindow.settings.autoContinueWeights = String(autoContinueWeightsConfig.value)
+        applicationWindow.settings.autoContinueShuffle = autoContinueShuffleConfig.value
 
         try {
             // Only assign when the stored order really differs. Handing the
