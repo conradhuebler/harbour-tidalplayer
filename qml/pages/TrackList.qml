@@ -16,8 +16,19 @@ Item {
     property string headerSubtitle: ""
     property string headerMeta: ""
     property bool headerPlayVisible: false
+    property string headerFallbackIcon: ""       // cover substitute when there is no artwork
+    readonly property bool useHero: headerImage != "" || headerPlayVisible
     signal headerPlayClicked()
     property string playlistId: ""
+    // Set by the page when this playlist belongs to the user: tracks can be removed.
+    property bool editable: false
+    property bool showMenu: true         // the list's own pull-down; off on pages that have one of their own
+    property var pendingRemovals: []
+    // type "playlist" from track ids on the device instead of from Tidal (null = ask Tidal)
+    property var trackIds: null
+    readonly property bool fromIds: type === "playlist" && trackIds !== null
+    // The page decides what removing means (device list or Tidal playlist).
+    signal removeRequested(string trackId)
     property int albumId: -1
     property string type: "current"  // "playlist" oder "current" oder "album" oder "mix" ("tracklist")
     property int currentIndex: playlistManager.currentIndex
@@ -115,6 +126,53 @@ Item {
     
     // Store original playlist data for filtering
     property var originalPlaylistData: []
+
+    // ---- type "playlist" from a list of track ids (a playlist on the device) - Claude Generated
+    property int idsMissing: 0       // ids whose track data has not arrived yet
+
+    Timer {
+        id: rebuildTimer
+        interval: 300
+        onTriggered: root.rebuildFromIds()
+    }
+    property bool ready: false          // set once the first load was started
+    onTrackIdsChanged: {
+        if (!ready || type !== "playlist") return
+        if (fromIds) {
+            rebuildTimer.restart()
+        } else if (playlistId !== "") {     // the device copy is gone: show what Tidal has
+            listModel.clear()
+            tidalApi.getPlaylistTracks(playlistId)
+        }
+    }
+
+    // Rows are filled in as the metadata of each track becomes known
+    // (cacheManager asks Tidal for what it does not have yet).
+    function rebuildFromIds() {
+        if (!fromIds) return
+        var items = []
+        var missing = 0
+        for (var i = 0; i < trackIds.length; ++i) {
+            var track = cacheManager.peekTrack(trackIds[i])
+            if (!track) { missing++; cacheManager.requestTrackOnce(trackIds[i]); continue }
+            items.push({ "title": track.title, "artist": track.artist, "album": track.album,
+                         "trackid": String(trackIds[i]), "duration": track.duration, "image": track.image })
+        }
+        idsMissing = missing
+        var common = Math.min(listModel.count, items.length)
+        for (var j = 0; j < common; ++j) listModel.set(j, items[j])
+        while (listModel.count > items.length) listModel.remove(listModel.count - 1)
+        for (var k = common; k < items.length; ++k) listModel.append(items[k])
+    }
+
+    // The old path of removing from a playlist on Tidal: ask the server, drop the row
+    // once it confirms (see onPlaylistChanged below).
+    function removeFromTidalPlaylist(trackId) {
+        var pending = root.pendingRemovals
+        pending.push(String(trackId))
+        root.pendingRemovals = pending
+        tidalApi.removeTracksFromPlaylist(root.playlistId, [String(trackId)])
+    }
     
     function refreshList() {
         // Perform an in-place update of `listModel` so we don't clear/recreate
@@ -153,8 +211,8 @@ Item {
                     "title": track.title,
                     "artist": track.artist,
                     "album": track.album,
-                    "id": track.id,
-                    "trackid": track.id,
+                    "id": track.trackid,
+                    "trackid": track.trackid,
                     "duration": track.duration,
                     "image": track.image,
                     "index": i
@@ -232,8 +290,8 @@ Item {
                         "title": track.title,
                         "artist": track.artist,
                         "album": track.album,
-                        "id": track.id,
-                        "trackid": track.id,
+                        "id": track.trackid,
+                        "trackid": track.trackid,
                         "duration": track.duration,
                         "image": track.image,
                         "index": i
@@ -329,12 +387,12 @@ Item {
 
             Item {
                 width: tracks.width
-                height: root.headerImage != "" ? heroHeader.height : pageHeader.height
+                height: root.useHero ? heroHeader.height : pageHeader.height
 
                 PageHeader {
                     id: pageHeader
                     title: root.title
-                    visible: root.headerImage == ""
+                    visible: !root.useHero
                 }
 
                 DetailHeader {
@@ -343,8 +401,9 @@ Item {
                     subtitle: root.headerSubtitle
                     meta: root.headerMeta
                     image: root.headerImage
+                    fallbackIcon: root.headerFallbackIcon !== "" ? root.headerFallbackIcon : "image://theme/icon-m-media-albums"
                     showPlay: root.headerPlayVisible
-                    visible: root.headerImage != ""
+                    visible: root.useHero
                     onPlayClicked: root.headerPlayClicked()
                 }
             }
@@ -368,7 +427,7 @@ Item {
                 }
                 visible: type === "playlist"
             }
-            visible: type === "playlist"
+            visible: type === "playlist" && root.showMenu
         }
 
         model: ListModel {
@@ -592,12 +651,7 @@ Item {
                 // the full four-verb set so the queue UX matches the rest of
                 // the app.
                 MenuItem {
-                    text: qsTr("Replace Playlist & Play")
-                    visible: type !== "current"
-                    onClicked: playlistManager.replaceWithTrack(model.trackid)
-                }
-                MenuItem {
-                    text: qsTr("Play Now")
+                    text: qsTr("Play now")
                     onClicked: {
                         if (type === "current") {
                             playlistManager.playPosition(Math.floor(model.index))
@@ -607,17 +661,45 @@ Item {
                     }
                 }
                 MenuItem {
-                    text: qsTr("Play Next")
+                    text: qsTr("Play next")
                     visible: type !== "current"
                     onClicked: playlistManager.playNextTrack(model.trackid)
                 }
                 MenuItem {
-                    text: qsTr("Add to Playlist")
+                    text: qsTr("Add to queue")
                     visible: type !== "current"
                     onClicked: playlistManager.appendTrack(model.trackid)
                 }
                 MenuItem {
-                    text: qsTr("Remove from Queue")
+                    text: qsTr("Replace queue and play")
+                    visible: type !== "current"
+                    onClicked: playlistManager.replaceWithTrack(model.trackid)
+                }
+                MenuItem {
+                    text: qsTr("Add to playlist…")
+                    onClicked: {
+                        var tid = type === "current" ? playlistManager.requestPlaylistItem(model.index)
+                                                     : model.trackid
+                        pageStack.push(Qt.resolvedUrl("../dialogs/AddToPlaylistPage.qml"),
+                                       { trackIds: [String(tid)], trackTitle: model.title })
+                    }
+                }
+                MenuItem {
+                    text: qsTr("Lyrics")
+                    onClicked: {
+                        var tid = type === "current" ? playlistManager.requestPlaylistItem(model.index)
+                                                     : model.trackid
+                        pageStack.push(Qt.resolvedUrl("./LyricsPage.qml"),
+                                       { trackId: String(tid), titleText: model.title, artistText: model.artist })
+                    }
+                }
+                MenuItem {
+                    text: qsTr("Remove from this playlist")
+                    visible: type === "playlist" && root.editable
+                    onClicked: root.removeRequested(String(model.trackid))
+                }
+                MenuItem {
+                    text: qsTr("Remove from queue")
                     onClicked: {
                         var orgIndex = model.index
                         var orgTrackId = playlistManager.requestPlaylistItem(model.index)
@@ -660,26 +742,8 @@ Item {
                     visible: type === "current"
                 }
                 MenuItem {
-                    // get artistInfo
-                    text: qsTr("Artist Info")
-                    onClicked: {
-                        var trackId
-                        if (type === "current") {
-                            trackId = playlistManager.requestPlaylistItem(model.index)
-                        }
-                        else {
-                            trackId = model.trackid
-                        }                        
-                        var trackInfo = cacheManager.getTrackInfo(trackId)
-                        if (trackInfo && trackInfo.artistid) {
-                            pageStack.push(Qt.resolvedUrl("./ArtistPage.qml"),
-                                { artistId: trackInfo.artistid })
-                        }
-                    }
-                }
-                MenuItem {
                     // get albumInfo
-                    text: qsTr("Album Info")
+                    text: qsTr("Album")
                     onClicked: {
                         var trackId
                         if (type === "current") {
@@ -695,12 +759,31 @@ Item {
                         }
                     }
                 }
+            
+                MenuItem {
+                    // get artistInfo
+                    text: qsTr("Artist")
+                    onClicked: {
+                        var trackId
+                        if (type === "current") {
+                            trackId = playlistManager.requestPlaylistItem(model.index)
+                        }
+                        else {
+                            trackId = model.trackid
+                        }                        
+                        var trackInfo = cacheManager.getTrackInfo(trackId)
+                        if (trackInfo && trackInfo.artistid) {
+                            pageStack.push(Qt.resolvedUrl("./ArtistPage.qml"),
+                                { artistId: trackInfo.artistid })
+                        }
+                    }
+                }
             }
 
         }
 
         ViewPlaceholder {
-            enabled: listModel.count === 0
+            enabled: listModel.count === 0 && !(root.fromIds && root.trackIds.length > 0)
             text: qsTr("No Tracks")
             hintText: type === "playlist" ?
                      qsTr("This playlist is empty") :
@@ -746,7 +829,7 @@ Item {
             anchors.centerIn: parent
             anchors.rightMargin: Theme.paddingLarge * 2
             width: parent.width - Theme.paddingLarge * 4
-            placeholderText: qsTr("Search in playlist...")
+            placeholderText: qsTr("Search in queue")
             
             onTextChanged: {
                 if (applicationWindow.settings.debugLevel >= 2) {
@@ -861,10 +944,15 @@ Item {
     }
 
     Component.onCompleted: {
+        ready = true
         if (type === "playlist") {
-            if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                console.log("getPlaylistTracks")
-            tidalApi.getPlaylistTracks(playlistId)
+            if (root.fromIds) {
+                rebuildFromIds()
+            } else {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("getPlaylistTracks")
+                tidalApi.getPlaylistTracks(playlistId)
+            }
         } else if (type == "album") {
             tidalApi.getAlbumTracks(albumId)
         } else if (type == "mix") {
@@ -893,9 +981,24 @@ Item {
         onCacheTrack: {
             if (type === "current" && listModel.count < playlistManager.size)
                 cacheRefreshTimer.restart()
+            else if (root.fromIds && idsMissing > 0)
+                rebuildTimer.restart()
         }
+        onPlaylistChanged: {
+            // The server accepted a removal: drop those rows from the list.
+            if (type !== "playlist" || playlistId !== root.playlistId || root.pendingRemovals.length === 0)
+                return
+            for (var r = 0; r < root.pendingRemovals.length; r++) {
+                for (var i = listModel.count - 1; i >= 0; i--) {
+                    if (String(listModel.get(i).trackid) === root.pendingRemovals[r])
+                        listModel.remove(i)
+                }
+            }
+            root.pendingRemovals = []
+        }
+
         onPlaylistTrackAdded: {
-            if (type === "playlist") {
+            if (type === "playlist" && !root.fromIds) {
                 listModel.append({
                     "title": track_info.title,
                     "artist": track_info.artist,

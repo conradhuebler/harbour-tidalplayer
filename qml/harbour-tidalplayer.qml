@@ -132,13 +132,13 @@ ApplicationWindow
         // Quick resume functions
         function saveCurrentState() {
             if (mediaController && mediaController.track_id && mediaController.source) {
+                // only the track and the position: a stream URL is signed, expires within hours and
+                // would put a token into dconf (see commit 8dc5269); resume asks Tidal for a fresh one
                 last_track_id = mediaController.track_id
-                last_track_url = mediaController.source  
                 last_track_position = mediaController.position
                 
                 // Save to persistent storage
                 lastTrackId.value = last_track_id
-                lastTrackUrl.value = last_track_url
                 lastTrackPosition.value = last_track_position
                 
                 if (settings.debugLevel >= 2) {
@@ -157,7 +157,7 @@ ApplicationWindow
                 return
             }
             
-            if (resume_playback && lastTrackUrl.value && lastTrackId.value) {
+            if (resume_playback && lastTrackId.value) {
                 if (settings.debugLevel >= 1) {
                     console.log("RESUME: Restoring track:", lastTrackId.value, "position:", (lastTrackPosition.value/1000).toFixed(1) + "s")
                 }
@@ -220,21 +220,19 @@ ApplicationWindow
                 })
             }
             
-            // Load track directly with cached URL - no API call needed!
-            mediaController.setSource(lastTrackUrl.value)
-            
-            // Update DualAudioManager current track info
+            // Ask Tidal for a fresh stream URL (a stored one has expired by now), start the track and
+            // go to the saved position as soon as playback really runs.
             mediaController.dualAudioManager.currentTrackId = lastTrackId.value
-            mediaController.dualAudioManager.currentTrackUrl = lastTrackUrl.value
             
             // CRITICAL: Restore playlist state after resume
             playlistSyncTimer.trackIdToSync = lastTrackId.value
             playlistSyncTimer.start()
             
-            mediaController.play()
-            
-            // Seek to saved position after track loads
-            resumeSeekTimer.start()
+            resumeSeekMs = lastTrackPosition.value      // kept: the saved position is overwritten while loading
+            resumeSeekPending = resumeSeekMs > 1000
+            resumeSeekTries = 0
+            if (resumeSeekPending) resumeSeekTimer.start()
+            tidalApi.playTrackId(lastTrackId.value)
         }
     }
     
@@ -252,16 +250,30 @@ ApplicationWindow
         }
     }
     
+    // The seek of a resume waits for playback to start (the URL has to arrive first, and a Hi-Res
+    // manifest takes its time); the timer only cancels the wish when that never happens.
+    property bool resumeSeekPending: false
+    property int resumeSeekMs: 0
+    property int resumeSeekTries: 0
+    // QtMultimedia reports "playing" at play(), long before the stream can seek: look until
+    // the active player says it is seekable (and gives up after about 30 s).
     Timer {
         id: resumeSeekTimer
-        interval: 2000  // Wait for track to load
+        interval: 300
+        repeat: true
         onTriggered: {
-            if (lastTrackPosition.value > 1000) {  // Only seek if > 1 second
-                if (settings.debugLevel >= 2) {
-                    console.log("RESUME: Seeking to", (lastTrackPosition.value/1000).toFixed(1) + "s")
-                }
-                mediaController.seek(lastTrackPosition.value)
+            if (!resumeSeekPending || ++resumeSeekTries > 100) {
+                resumeSeekPending = false
+                stop()
+                return
             }
+            var player = mediaController.dualAudioManager ? mediaController.dualAudioManager.activePlayer : null
+            if (!player || !mediaController.isPlaying || !player.seekable) return
+            resumeSeekPending = false
+            stop()
+            if (settings.debugLevel >= 2)
+                console.log("RESUME: Seeking to", (resumeSeekMs/1000).toFixed(1) + "s")
+            mediaController.seek(resumeSeekMs)
         }
     }
     
@@ -682,12 +694,12 @@ ApplicationWindow
             
             if (newVolume <= 0.0 || fadeSteps >= maxFadeSteps) {
                 mediaController.pause()
-                mediaController.volume = originalVolume  // Restore volume for next play
-                stop()
+                mediaController.setVolume(originalVolume)  // Restore volume for next play
+                fadeOutTimer.stop()
                 fadeSteps = 0
                 showSystemMessage(qsTr("Sleep Timer"), qsTr("Playback paused"))
             } else {
-                mediaController.volume = newVolume
+                mediaController.setVolume(newVolume)
             }
         }
     }
@@ -751,6 +763,62 @@ ApplicationWindow
     function showNotice(title, message) {
         appNotice.text = message || title
         appNotice.show()
+    }
+
+    // Creates a playlist where the user wants it: 0 this device, 1 Tidal, 2 both (synchronized).
+    // `position` only matters for the device copy (the saved playing position).
+    function createPlaylistFrom(name, location, trackIds, position) {
+        if (location === 1) {
+            playlistSync.createRemote(name, trackIds)
+            return true
+        }
+        if (playlistStorage.getEntry(name)) {
+            showInfoNotification(qsTr("Playlist"),
+                qsTr("There is already a playlist called “%1” on this device").arg(name))
+            return false
+        }
+        playlistStorage.savePlaylist(name, trackIds, position || 0)
+        if (location === 2) playlistSync.upload(name, true)     // "synchronized" asked for: keep it in step
+        return true
+    }
+
+    function syncSummaryText(name, s) {
+        var skipped = s.skipped > 0 ? " · " + qsTr("%n track(s) are not available on Tidal", "", s.skipped) : ""
+        if (s.kind === "upload")
+            return qsTr("“%1” is now synchronized with Tidal").arg(name) + skipped
+        if (s.kind === "create")
+            return qsTr("“%1” is on Tidal now").arg(name) + skipped
+        if (s.kind === "download")
+            return s.linked ? qsTr("“%1” is now synchronized with this device").arg(s.localName)
+                            : qsTr("Copied to this device as “%1”").arg(s.localName)
+        if (s.already)
+            return qsTr("“%1” is already in sync").arg(name)
+        var parts = []
+        if (s.pushedAdded > 0) parts.push(qsTr("%n added on Tidal", "", s.pushedAdded))
+        if (s.pushedRemoved > 0) parts.push(qsTr("%n removed on Tidal", "", s.pushedRemoved))
+        if (s.pulledAdded > 0) parts.push(qsTr("%n added on this device", "", s.pulledAdded))
+        if (s.pulledRemoved > 0) parts.push(qsTr("%n removed on this device", "", s.pulledRemoved))
+        if (parts.length === 0 && s.reordered)
+            parts.push(qsTr("order updated"))
+        return qsTr("“%1” synchronized").arg(name) + (parts.length ? ": " + parts.join(", ") : "") + skipped
+    }
+
+    Connections {
+        target: playlistSync
+        // automatic runs stay quiet when they work
+        onFinished: if (!summary.auto || summary.skipped > 0) showInfoNotification(qsTr("Playlist"), syncSummaryText(name, summary))
+        onFailed: if (important) showWarningNotification(qsTr("Playlist not synchronized"), qsTr("“%1”: %2").arg(name).arg(message))
+        onConfirmRequested: {
+            var parts = []
+            if (removeOnDevice > 0) parts.push(qsTr("%n track(s) from this device", "", removeOnDevice))
+            if (removeOnTidal > 0) parts.push(qsTr("%n track(s) from Tidal", "", removeOnTidal))
+            var dlg = pageStack.push(Qt.resolvedUrl("dialogs/ConfirmationDialog.qml"), {
+                title: qsTr("Synchronize “%1”").arg(name),
+                message: qsTr("This removes %1.").arg(parts.join(qsTr(" and "))),
+                acceptText: qsTr("Synchronize") })
+            dlg.accepted.connect(function() { playlistSync.confirm(true) })
+            dlg.rejected.connect(function() { playlistSync.confirm(false) })
+        }
     }
 
     function showErrorNotification(title, message) {
@@ -971,6 +1039,11 @@ ApplicationWindow
         id: cacheManager
     }
 
+    // Keeps playlists on the device and on Tidal in step - Claude Generated
+    PlaylistSync {
+        id: playlistSync
+    }
+
     PlaylistStorage {
         id: playlistStorage
 
@@ -979,14 +1052,9 @@ ApplicationWindow
         onPlaylistLoaded: {
             // Wenn eine Playlist geladen wird
             playlistTitle = name;
-            playlistManager.forceClearPlayList();
-            trackIds.forEach(function(trackId) {
-                playlistManager.appendTrack(trackId);
-            });
-            // Setze die gespeicherte Position
-            if (position >= 0) {
-                playlistManager.playPosition(position);
-            }
+            // one step: appending track by track was quadratic and, without a login, produced
+            // one "Login Required" notification per track and an empty queue
+            playlistManager.loadTrackIdsReplacing(trackIds, position);
         }
     }
 
@@ -1017,7 +1085,6 @@ ApplicationWindow
     }
     cover: CoverPage {
         application: applicationWindow
-        //home : firstpage
     }
     // Landscape/tablet mode: the pages all declare Orientation.All, so the
     // window must not narrow that down to the device default. - Claude Generated
@@ -1082,9 +1149,7 @@ ApplicationWindow
 
     Connections {
         target: tidalApi
-        onOAuthSuccess: {
-            authManager.updateTokens(type, token, rtoken, date)
-        }
+        // (TidalApi's own onOAuthSuccess already stores the tokens; doing it here too stored them twice)
         onOAuthRefresh: {
             // AuthManager.refreshTokens is now called directly from TidalApi.qml handler
             if (settings.debugLevel >= 3) {
@@ -1118,14 +1183,14 @@ ApplicationWindow
             }
         }
         
+        // The tokens are cleared and the user told by TidalApi's own onLoginFailed; doing it here
+        // too cleared twice and showed two notifications with different texts.
         onLoginFailed: {
-            authManager.clearTokens()
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                 console.log("Login failed")
             
-            // Don't show login failure popup if backend has critical errors
+            // Don't navigate if the backend has critical errors
             if (!tidalApi.criticalError) {
-                showErrorNotification(qsTr("Login Failed"), qsTr("Authentication failed. Please check your credentials."))
                 safeNavigateToSettings()
             } else {
                 // Backend is broken, don't push settings page
@@ -1234,6 +1299,7 @@ ApplicationWindow
     Component.onCompleted:
     {
         // CRITICAL settings - load immediately
+        lastTrackUrl.value = ""       // stream URLs are not kept any more; drop what older versions stored
         applicationWindow.settings.token_type = token_type.value
         applicationWindow.settings.access_token = access_token.value
         applicationWindow.settings.refresh_token = refresh_token.value
@@ -1346,6 +1412,15 @@ ApplicationWindow
         lastTrackUrl.value = applicationWindow.settings.last_track_url
         lastTrackId.value = applicationWindow.settings.last_track_id
         lastTrackPosition.value = applicationWindow.settings.last_track_position
+
+        // "Stay logged in" off: the login ends with the app. The address stays.
+        // - Claude Generated
+        if (!applicationWindow.settings.stay_logged_in) {
+            token_type.value = ""
+            access_token.value = ""
+            refresh_token.value = ""
+            expiry_time.value = 0
+        }
     }
 
 }

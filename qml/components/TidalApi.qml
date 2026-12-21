@@ -88,6 +88,22 @@ Item {
     signal noSimilarArtists()
 
     signal playlistTrackAdded(var track_info)
+
+    // Playlist editing and lyrics - Claude Generated
+    signal playlistCreated(var playlist_info)
+    signal playlistChanged(string playlistId)
+    signal playlistDeleted(string playlistId)
+    signal playlistTracksAdded(string playlistId, int added, int requested)
+    signal playlistTrackIds(string playlistId, var ids)
+    signal playlistFailed(string playlistId, string message)
+    signal lyricsLoaded(var lyrics_info)     // {trackid, text, subtitles (LRC), provider, rightToLeft}
+    signal noLyrics(string trackId)
+    signal lyricsFailed(string trackId, string message)
+    // The stream URL of a track could not be had (unavailable, region, network). The player
+    // should say so and move on instead of waiting for a URL that never comes.
+    signal playbackFailed(string trackId, string message)
+    // Any backend error, for pages that wait for an answer (spinners must stop).
+    signal backendError(string message)
     signal albumTrackAdded(var track_info)
     signal mixTrackAdded(var track_info)
     
@@ -234,9 +250,17 @@ Item {
             })
             // lets remove soon one
 
+            // The token answer names the account; kept for the settings page
+            // and the address history. - Claude Generated
+            py.setHandler('user_email', function(email) {
+                if (!email || applicationWindow.settings.mail === email) return
+                applicationWindow.settings.mail = email
+                authManager.updateSettings()
+            })
+
             py.setHandler('get_token', function(type, token, rtoken, date) {
                 if (settings.debugLevel >= 3) {
-                    console.log("AUTH: Got new token from session - type:", type, "token:", token, "rtoken:", rtoken, "expiry:", date)
+                    console.log("AUTH: Got new token from session - type:", type, "token length:", token.length, "rtoken length:", rtoken.length, "expiry:", date)
                 } else if (settings.debugLevel >= 1) {
                     console.log("AUTH: Got new token from session")
                 }
@@ -245,7 +269,7 @@ Item {
 
             py.setHandler('oauth_refresh', function(token, rtoken, expiry) {
                 if (settings.debugLevel >= 3) {
-                    console.log("AUTH: Got refreshed token - token:", token, "rtoken:", rtoken, "expiry:", expiry)
+                    console.log("AUTH: Got refreshed token - token length:", token.length, "rtoken length:", rtoken.length, "expiry:", expiry)
                 } else if (settings.debugLevel >= 1) {
                     console.log("AUTH: Got refreshed token from session")
                 }
@@ -452,6 +476,24 @@ Item {
             //    tidalApi.personalPlaylistAdded(id, name, image, num_tracks, description, duration)
             //})
 
+            py.setHandler('playlistCreated', function(info) { root.playlistCreated(info) })
+            py.setHandler('playlistChanged', function(id) { root.playlistChanged(id) })
+            py.setHandler('playlistDeleted', function(id) { root.playlistDeleted(id) })
+            py.setHandler('playlistTracksAdded', function(id, added, requested) {
+                root.playlistTracksAdded(id, added, requested)
+            })
+            py.setHandler('playlistTrackIds', function(id, ids) { root.playlistTrackIds(id, ids) })
+            py.setHandler('playlistFailed', function(id, message) { root.playlistFailed(id, message) })
+            py.setHandler('lyricsLoaded', function(info) { root.lyricsLoaded(info) })
+            py.setHandler('noLyrics', function(id) { root.noLyrics(id) })
+            py.setHandler('lyricsFailed', function(id, message) { root.lyricsFailed(id, message) })
+            py.setHandler('playbackFailed', function(id, message) {
+                // a failed preload/crossfade request must not leave its flag set
+                if (root.pendingPreloadId === String(id)) root.pendingPreloadId = ""
+                if (root.pendingCrossfadeId === String(id)) root.pendingCrossfadeId = ""
+                root.playbackFailed(id, message)
+            })
+
             py.setHandler('addPersonalPlaylist', function(playlist_info) {
                 tidalApi.personalPlaylistAdded(playlist_info)
             })
@@ -503,7 +545,7 @@ Item {
                             var hasToken = queryStr.indexOf('token') !== -1 || queryStr.indexOf('Token') !== -1 || queryStr.indexOf('TOKEN') !== -1
                             console.log("TidalApi: Has token param:", hasToken ? "YES" : "NO")
                             if (applicationWindow.settings.debugLevel >= 2) {
-                                console.log("TidalApi: Query params:", queryStr.substring(0, 50) + "...")
+                                console.log("TidalApi: Query params length:", queryStr.length)
                             }
                         }
                     }
@@ -573,6 +615,7 @@ Item {
             // does not turn into spam. - Claude Generated
             py.setHandler('error', function(info) {
                 var msg = info && info.message ? String(info.message) : ""
+                root.backendError(msg)
                 if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                     console.log("TIDAL: error:", msg)
                 var now = Date.now()
@@ -682,7 +725,7 @@ Item {
 
     onOAuthSuccess: {
         if (applicationWindow.settings.debugLevel >= 3) {
-            console.log("OAuth Success - type:", type, "token:", token, "rtoken:", rtoken, "date:", date)
+            console.log("OAuth Success - type:", type, "token length:", token.length, "rtoken length:", rtoken.length, "date:", date)
         } else if (applicationWindow.settings.debugLevel >= 1) {
             console.log("OAuth Success - type:", type, "token length:", token.length, "rtoken length:", rtoken.length, "date:", date)
         }
@@ -717,7 +760,7 @@ Item {
         }
         
         // Show login failure notification
-        applicationWindow.showErrorNotification(qsTr("Login Failed"), qsTr("Unable to authenticate with Tidal. Please check your credentials."))
+        applicationWindow.showErrorNotification(qsTr("Tidal"), qsTr("Login failed. Please try again."))
     }
 
     // Login Funktionen
@@ -735,7 +778,7 @@ Item {
 
     function loginIn(tokenType, accessToken, refreshToken, expiryTime) {
         if (settings.debugLevel >= 3) {
-            console.log("AUTH: loginIn token (VERBOSE):", accessToken)
+            console.log("AUTH: loginIn token length:", accessToken.length)
         } else if (settings.debugLevel >= 1) {
             console.log("AUTH: loginIn with token (length:", accessToken.length, "chars)")
         }
@@ -953,8 +996,8 @@ Item {
 
         // Also run existing cache cleanup for safety
         cleanRequestCache()
-        // re-init python Tidal session
-        pythonTidal.call('tidal.Tidaler.initialize', [])
+        // re-init the Tidal client with the quality the user chose (a bare initialize() reset it to HIGH)
+        pythonTidal.call('tidal.Tidaler.initialize', [quality])
     }
 
     function search(searchText) {
@@ -1146,6 +1189,32 @@ Item {
 
     // Artist Funktionen
     // Playlist Funktionen
+    // --- playlist editing (own Tidal playlists) and lyrics - Claude Generated
+    function createPlaylist(title, description) {
+        pythonTidal.call('tidal.Tidaler.createPlaylist', [title, description || ""])
+    }
+    function editPlaylist(id, title, description) {
+        pythonTidal.call('tidal.Tidaler.editPlaylist', [id, title, description === undefined ? null : description])
+    }
+    function deletePlaylist(id) {
+        pythonTidal.call('tidal.Tidaler.deletePlaylist', [id])
+    }
+    function setPlaylistPublic(id, isPublic) {
+        pythonTidal.call('tidal.Tidaler.setPlaylistPublic', [id, isPublic])
+    }
+    function addTracksToPlaylist(id, trackIds) {
+        pythonTidal.call('tidal.Tidaler.addTracksToPlaylist', [id, trackIds])
+    }
+    function removeTracksFromPlaylist(id, trackIds) {
+        pythonTidal.call('tidal.Tidaler.removeTracksFromPlaylist', [id, trackIds])
+    }
+    function getPlaylistTrackIds(id) {
+        pythonTidal.call('tidal.Tidaler.getPlaylistTrackIds', [id])
+    }
+    function getLyrics(trackId) {
+        pythonTidal.call('tidal.Tidaler.getLyrics', [trackId])
+    }
+
     function getPersonalPlaylists() {
         pythonTidal.call('tidal.Tidaler.getPersonalPlaylists', [])
     }
