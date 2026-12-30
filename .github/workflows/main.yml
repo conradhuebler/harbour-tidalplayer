@@ -44,6 +44,13 @@ jobs:
         path: rpm-out/noarch/*.rpm
         retention-days: 30
 
+    # The version's section of CHANGELOG.md is the release text Harpoon shows.
+    - name: Release notes from CHANGELOG.md
+      if: startsWith(github.ref, 'refs/tags/')
+      run: |
+        awk -v v="$GITHUB_REF_NAME" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > release-notes.md
+        grep -q . release-notes.md || { echo "no CHANGELOG.md entry for $GITHUB_REF_NAME"; exit 1; }
+
     - name: Publish the release
       if: startsWith(github.ref, 'refs/tags/')
       uses: softprops/action-gh-release@v2
@@ -51,5 +58,6 @@ jobs:
         name: ${{ github.ref_name }}
         draft: false
         prerelease: false
+        body_path: release-notes.md
         generate_release_notes: true
         files: rpm-out/noarch/*.rpm
