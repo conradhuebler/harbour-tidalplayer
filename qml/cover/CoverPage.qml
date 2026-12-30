@@ -111,6 +111,59 @@ CoverBackground {
         }
     }
 
+    CoverActionList {
+        id: playbackActions
+        enabled: isPlaying
+
+        CoverAction {
+            id: prevButton
+            iconSource: "image://theme/icon-cover-previous"
+            onTriggered: {
+                mediaController.suppressAutoNext()
+                playlistManager.previousTrack()
+            }
+        }
+
+        CoverAction {
+            id: playpause
+            iconSource: "image://theme/icon-cover-play"
+            onTriggered: {
+                // playing -> pause; paused AND stopped -> play
+                if (mediaController.isPlaying) {
+                    mediaController.pause()
+                } else {
+                    mediaController.play()
+                }
+            }
+        }
+
+        CoverAction {
+            id: nextButton
+            iconSource: "image://theme/icon-cover-next"
+            onTriggered: {
+                playlistManager.nextTrackClicked()
+            }
+        }
+    }
+
+    CoverActionList {
+        id: navigationActions
+        enabled: !isPlaying
+
+
+        // Bring the app to the front and show the queue; the start page's
+        // other tabs cannot be reached from here without a reference to the
+        // page, which the window does not hand to the cover.
+        CoverAction {
+            iconSource: "image://theme/icon-m-media-playlists"
+            onTriggered: {
+                application.activate()
+                if (application.mainPage)
+                    application.mainPage.showPlaylist()
+            }
+        }
+    }
+
     Connections {
         target: playlistManager
         onPlaylistFinished: {
