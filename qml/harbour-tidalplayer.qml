@@ -1144,7 +1144,7 @@ ApplicationWindow
         id: playerLayer
         z: 10
 
-        readonly property int uiOrientation: pageStack.currentPage
+        readonly property int uiOrientation: pageStack && pageStack.currentPage
                                              ? pageStack.currentPage.orientation
                                              : Orientation.Portrait
         readonly property bool vertical: uiOrientation !== Orientation.Landscape
