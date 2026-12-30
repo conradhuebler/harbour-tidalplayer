@@ -53,6 +53,21 @@ Item {
             autoScrollTimer.restart()
         }
     }
+
+    // Used by the queue overlay when it is opened again. - Claude Generated
+    function scrollToCurrent() {
+        if (type === "current" && currentIndex >= 0 && currentIndex < listModel.count) {
+            autoScrollTimer.targetIndex = currentIndex
+            autoScrollTimer.restart()
+        }
+    }
+
+    // The queue overlay must disappear before its context menu opens a page,
+    // otherwise the pushed page stays hidden under it. - Claude Generated
+    function hideQueueOverlay() {
+        if (applicationWindow.queueOverlay)
+            applicationWindow.queueOverlay.hide()
+    }
     
     Timer {
         id: autoScrollTimer
@@ -427,7 +442,15 @@ Item {
                 }
                 visible: type === "playlist"
             }
-            visible: type === "playlist" && root.showMenu
+            MenuItem {
+                text: qsTr("Clear queue")
+                visible: type === "current"
+                onClicked: Remorse.popupAction(root, qsTr("Clearing queue"), function() {
+                    playlistManager.clearPlayList()
+                })
+            }
+            visible: root.showMenu
+                     && (type === "playlist" || (type === "current" && playlistManager.size > 0))
         }
 
         model: ListModel {
@@ -684,6 +707,7 @@ Item {
                     onClicked: {
                         var tid = type === "current" ? playlistManager.requestPlaylistItem(model.index)
                                                      : model.trackid
+                        root.hideQueueOverlay()
                         pageStack.push(Qt.resolvedUrl("../dialogs/AddToPlaylistPage.qml"),
                                        { trackIds: [String(tid)], trackTitle: model.title })
                     }
@@ -693,6 +717,7 @@ Item {
                     onClicked: {
                         var tid = type === "current" ? playlistManager.requestPlaylistItem(model.index)
                                                      : model.trackid
+                        root.hideQueueOverlay()
                         pageStack.push(Qt.resolvedUrl("./LyricsPage.qml"),
                                        { trackId: String(tid), titleText: model.title, artistText: model.artist })
                     }
@@ -758,6 +783,7 @@ Item {
                         }
                         var trackInfo = cacheManager.getTrackInfo(trackId)
                         if (trackInfo && trackInfo.albumid) {
+                            root.hideQueueOverlay()
                             pageStack.push(Qt.resolvedUrl("./AlbumPage.qml"),
                                 { albumId: trackInfo.albumid })
                         }
@@ -777,6 +803,7 @@ Item {
                         }                        
                         var trackInfo = cacheManager.getTrackInfo(trackId)
                         if (trackInfo && trackInfo.artistid) {
+                            root.hideQueueOverlay()
                             pageStack.push(Qt.resolvedUrl("./ArtistPage.qml"),
                                 { artistId: trackInfo.artistid })
                         }

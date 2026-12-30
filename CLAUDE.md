@@ -48,6 +48,12 @@ Nothing is compiled and there are no submodules. Runtime dependencies are declar
   reflection); `TrackList.qml` shows it instead of the `PageHeader` when `headerImage` is set
 - `qml/pages/widgets/CoverFlow.qml` — `PathView` cover flow; used full-screen by
   `qml/pages/QueueCoverFlowPage.qml` (play queue) and inline by `HomeSection.qml`
+- `qml/pages/widgets/QueueOverlay.qml` — the play queue as a layer in `playerLayer`
+  above the current page (not in `pageStack`), so the browse position is kept; shown
+  by the player's queue button, the swipe-up gesture and the cover action, hidden by
+  the queue button, the player's home button or any page change. It hides the page
+  stack while shown (Silica has no page background colour). `FirstPage` has only the
+  Home and Search tabs.
 - Appearance settings: `artworkEffects`, `blurBackdrops`, `homeCoverFlow`
   (Settings → Appearance; keys `/artworkEffects`, `/blurBackdrops`, `/homeCoverFlow`)
 
@@ -58,7 +64,7 @@ info row with lyrics / queue position and next track / sleep timer), 1 = Mini (t
 and title, progress as a hairline on the panel's bottom edge), 0 = Peek (only the chevron
 strip). The chevron at the top toggles Normal <-> Mini and unfolds Peek to Normal. Swiping
 the panel moves one step: down folds (Normal -> Mini -> Peek), up unfolds (Peek -> Mini ->
-Normal) and from Normal shows the queue. Transport row: heart, previous, play (centred),
+Normal) and from Normal shows the queue. Transport row: home, heart, previous, play (centred),
 next, queue. There is deliberately no tap-anywhere gesture. Nothing writes `DockedPanel.open`
 any more — "hide the player" means `playerState = 0`, which always leaves the chevron
 reachable. `DockedPanel` writes `open` itself when dragged past its threshold —

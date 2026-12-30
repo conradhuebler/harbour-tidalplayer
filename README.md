@@ -56,7 +56,7 @@ This project's development is driven by Claude AI. The current icon (bars formin
 
 ### 🎚 Player
 - ✅ **Three sizes** (full, compact, a thin strip), switched by the arrow or by swiping the panel one step at a time
-- ✅ **Transport row**: heart, previous, play, next, queue; the queue button flips between the list and the cover flow
+- ✅ **Transport row**: home, heart, previous, play, next, queue; the queue button cycles through the queue as a layer over the current page, the cover flow and back to the page (clearing the queue is in its pull-down menu); home returns to the start page from anywhere
 - ✅ **Info row**: lyrics, place in the queue and the next track, sleep timer
 - ✅ **Landscape**: a column with the cover edge to edge; the buttons fade in when touched
 - ✅ **Hints** in Sailfish's own style (a few times each, respecting the system setting; Settings -> Show hints again)

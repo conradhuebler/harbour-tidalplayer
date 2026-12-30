@@ -23,6 +23,7 @@ ApplicationWindow
     property var locale: Qt.locale()
     property date currentDate: new Date()
     property MiniPlayer minPlayerPanel : miniPlayerPanel
+    property QueueOverlay queueOverlay : queueOverlayPanel
     property QtObject settings : QtObject
     {
         property string token_type : ""
@@ -1166,6 +1167,13 @@ ApplicationWindow
         // transition, and a fade that gets interrupted here would leave the
         // player invisible. It snaps, and that is the safe failure mode.
         // - Claude Generated
+
+        // The queue layer sits above the page stack but below the player, so
+        // the player's own space stays free and it keeps drawing on top.
+        // - Claude Generated
+        QueueOverlay {
+            id: queueOverlayPanel
+        }
 
         MiniPlayer {
             id: miniPlayerPanel

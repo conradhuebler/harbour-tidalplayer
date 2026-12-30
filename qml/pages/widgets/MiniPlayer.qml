@@ -23,33 +23,18 @@ DockedPanel {
         }
     }
 
-    // Brings the queue up without discarding the page stack: the queue tab on
-    // the start page, the cover-flow queue page everywhere else.
-    // - Claude Generated
+    // Brings the queue up as a layer over the current page, leaving the page
+    // stack (and the browse position) untouched. - Claude Generated
     function showQueue() {
-        var page = pageStack.currentPage
-        if (page === applicationWindow.mainPage) {
-            applicationWindow.mainPage.showPlaylist()
-        } else if (!page || String(page).indexOf("QueueCoverFlowPage") !== 0) {
-            pageStack.push(Qt.resolvedUrl("../QueueCoverFlowPage.qml"))
-        }
+        if (applicationWindow.queueOverlay)
+            applicationWindow.queueOverlay.show()
     }
 
-    // The queue button: each tap shows the queue the other way - first the
-    // list on the start page, a second tap the cover flow, a third the list
-    // again. From any other page it starts with the list. - Claude Generated
+    // The queue button: queue list, then cover flow, then back again.
+    // - Claude Generated
     function toggleQueue() {
-        var page = pageStack.currentPage
-        var main = applicationWindow.mainPage
-        if (page && String(page).indexOf("QueueCoverFlowPage") === 0) {
-            pageStack.pop(main)
-            main.showPlaylist()
-        } else if (page === main && main.queueTabShown) {
-            pageStack.push(Qt.resolvedUrl("../QueueCoverFlowPage.qml"))
-        } else {
-            pageStack.pop(main)
-            main.showPlaylist()
-        }
+        if (applicationWindow.queueOverlay)
+            applicationWindow.queueOverlay.toggle()
     }
 
     Connections {
@@ -142,6 +127,7 @@ DockedPanel {
                                      || prevButton.pressed || playButton.pressed
                                      || nextButton.pressed || queueButton.pressed
                                      || lyricsButton.pressed || timerButton.pressed
+                                     || homeButton.pressed
     Timer {
         interval: 4000
         running: miniPlayerPanel.landscape && miniPlayerPanel.overlayRequested && !miniPlayerPanel.touching
@@ -367,8 +353,9 @@ DockedPanel {
                 }
             }
 
-            // 1. Transport: heart, previous, play, next, queue - evenly spaced
-            //    with play in the exact middle. - Claude Generated
+            // 1. Transport: home, heart, previous, play, next, queue - evenly
+            //    spaced with play in the exact middle, so the seventh slot on
+            //    the right stays empty. - Claude Generated
             Item {
                 id: controlsContainer
                 enabled: miniPlayerPanel.controlsAwake
@@ -378,11 +365,24 @@ DockedPanel {
                 height: Theme.itemSizeMedium
                 visible: miniPlayerPanel.landscape || playerState >= 1
 
-                readonly property real slot: width / 5
+                readonly property real slot: width / 7
+
+                // back to the start page's tabs from however deep
+                IconButton {
+                    id: homeButton
+                    x: 0
+                    width: controlsContainer.slot
+                    height: parent.height
+                    icon.source: "image://theme/icon-m-home"
+                    onClicked: {
+                        if (applicationWindow.queueOverlay)
+                            applicationWindow.queueOverlay.goHome()
+                    }
+                }
 
                 IconButton {
                     id: favButton
-                    x: 0
+                    x: controlsContainer.slot
                     width: controlsContainer.slot
                     height: parent.height
                     // outline vs filled, both at full opacity; the track
@@ -396,7 +396,7 @@ DockedPanel {
 
                 IconButton {
                     id: prevButton
-                    x: controlsContainer.slot
+                    x: controlsContainer.slot * 2
                     width: controlsContainer.slot
                     height: parent.height
                     icon.source: "image://theme/icon-m-previous"
@@ -410,7 +410,7 @@ DockedPanel {
 
                 IconButton {
                     id: playButton
-                    x: controlsContainer.slot * 2
+                    x: controlsContainer.slot * 3
                     width: controlsContainer.slot
                     height: parent.height
                     icon.source: mediaController.isPlaying ? "image://theme/icon-m-pause" : "image://theme/icon-m-play"
@@ -425,7 +425,7 @@ DockedPanel {
 
                 IconButton {
                     id: nextButton
-                    x: controlsContainer.slot * 3
+                    x: controlsContainer.slot * 4
                     width: controlsContainer.slot
                     height: parent.height
                     icon.source: "image://theme/icon-m-next"
@@ -439,7 +439,7 @@ DockedPanel {
 
                 IconButton {
                     id: queueButton
-                    x: controlsContainer.slot * 4
+                    x: controlsContainer.slot * 5
                     width: controlsContainer.slot
                     height: parent.height
                     icon.source: "image://theme/icon-m-media-playlists"

@@ -14,11 +14,6 @@ Page {
     property int currentIndex : 0
     // To enable PullDownMenu, place our content in a SilicaFlickable
 
-    function showPlaylist() {
-        swipeView.currentIndex = 2
-    }
-    readonly property bool queueTabShown: swipeView.currentIndex === 2
-
     SilicaFlickable {
         id: flickable
         anchors {
@@ -46,22 +41,8 @@ Page {
                 }
             }
 
-            // The queue's own actions only show on the Queue tab. The sleep timer
-            // and the lyrics are in the player. - Claude Generated
-            MenuItem {
-                text: qsTr("Clear queue")
-                visible: tidalApi.loginTrue && swipeView.currentIndex === 2 && playlistManager.size > 0
-                onClicked: Remorse.popupAction(firstPage, qsTr("Clearing queue"), function() {
-                    playlistManager.clearPlayList()
-                })
-            }
-
-            MenuItem {
-                text: qsTr("Queue as cover flow")
-                visible: tidalApi.loginTrue && swipeView.currentIndex === 2
-                onClicked: pageStack.push(Qt.resolvedUrl("QueueCoverFlowPage.qml"))
-            }
-
+            // Clearing the queue is in the queue layer's own menu; the sleep timer and lyrics are in the player.
+            // - Claude Generated
             MenuItem {
                 text: qsTr("Playlists")
                 // device playlists work without Tidal; the page leaves Tidal out until the login is there
@@ -87,8 +68,8 @@ Page {
                 right: parent.right
                 top: parent.top
             }
-            iconArray: ["image://theme/icon-m-home", "image://theme/icon-m-search", "image://theme/icon-m-music"]
-            textArray: [qsTr("Home"), qsTr("Search"), qsTr("Queue")]
+            iconArray: ["image://theme/icon-m-home", "image://theme/icon-m-search"]
+            textArray: [qsTr("Home"), qsTr("Search")]
         }
 
         SlideshowView {
@@ -115,8 +96,7 @@ Page {
                   anchors.bottomMargin: getBottomOffset()
                   property var carouselPages: [
                       "Personal.qml",
-                      "Search.qml",
-                      "TrackList.qml"
+                      "Search.qml"
                   ]
                   property int initialPage: 0
                   model: carouselPages.length
@@ -137,13 +117,6 @@ Page {
 
                     onLoaded: {
                     everLoaded = true
-                    if (index === 2) { // TrackList
-                        item.title = ""
-                        item.type = "current"
-                        if (playlistManager.size > 0) {
-                            playlistManager.generateList()
-                        }
-                    }
                 }
                 
                 // Debug: Log when pages are loaded/unloaded
@@ -161,7 +134,8 @@ Page {
     }
 
     // Hints in Sailfish's own style (components/AppHint.qml), a few times each:
-    // first the pull-down menu, then the sideways swipe, then the queue.
+    // first the pull-down menu, then the sideways swipe. The queue hint lives
+    // in QueueOverlay.qml. - Claude Generated
     readonly property bool hintsDone: homePullHint.done && homeSwipeHint.done
     readonly property bool _hintsOk: status === PageStatus.Active && tidalApi.loginTrue
 
@@ -178,15 +152,7 @@ Page {
         id: homeSwipeHint
         key: "/hints/home_swipe"
         direction: TouchInteraction.Left
-        text: qsTr("Swipe sideways to switch between Home, Search and Queue")
+        text: qsTr("Swipe sideways to switch between Home and Search")
         trigger: firstPage._hintsOk && homePullHint.done
-    }
-    AppHint {
-        id: queueHoldHint
-        key: "/hints/queue_hold"
-        tap: true
-        text: qsTr("Press and hold a track for more options")
-        trigger: firstPage._hintsOk && homeSwipeHint.done
-                 && swipeView.currentIndex === 2 && playlistManager.size > 1
     }
 }

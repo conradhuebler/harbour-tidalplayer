@@ -151,15 +151,14 @@ CoverBackground {
         enabled: !isPlaying
 
 
-        // Bring the app to the front and show the queue; the start page's
-        // other tabs cannot be reached from here without a reference to the
-        // page, which the window does not hand to the cover.
+        // Bring the app to the front and show the queue overlay over the
+        // current page. - Claude Generated
         CoverAction {
             iconSource: "image://theme/icon-m-media-playlists"
             onTriggered: {
                 application.activate()
-                if (application.mainPage)
-                    application.mainPage.showPlaylist()
+                if (application.queueOverlay)
+                    application.queueOverlay.show()
             }
         }
     }

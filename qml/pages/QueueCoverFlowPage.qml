@@ -95,9 +95,12 @@ Page {
             MenuItem {
                 text: qsTr("Show as list")
                 onClicked: {
-                    // Back to the start page whatever lies between, then its queue tab.
-                    pageStack.pop(applicationWindow.mainPage)
-                    applicationWindow.mainPage.showPlaylist()
+                    // Back to the page this was opened from, with the queue
+                    // list overlay on top. - Claude Generated
+                    // immediate: a page change after show() would hide the layer again
+                    pageStack.pop(undefined, PageStackAction.Immediate)
+                    if (applicationWindow.queueOverlay)
+                        applicationWindow.queueOverlay.show()
                 }
             }
             MenuItem {
