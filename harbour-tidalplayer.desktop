@@ -19,5 +19,5 @@ ApplicationName=TidalPlayer
 Permissions=Internet;Audio;Notifications
 
 [X-HarbourBackup]
-BackupPathList=.local/share/harbour-tidalplayer:.config/harbour-tidalplayer
+BackupPathList=.local/share/io.github.conradhuebler/TidalPlayer:.local/share/harbour-tidalplayer:.config/harbour-tidalplayer
 BackupConfigList=
