@@ -56,6 +56,9 @@ QtObject {
 
     signal albumofArtist(var info)
     signal topTrackofArtist(var info)
+    signal allTrackofArtist(var info)
+    signal artistAllTracksFinished(string artistId, int count)
+    signal albumReview(string albumId, string text)
     signal radioTrackofArtist(var info)
     signal similarArtist(var info)
     signal noSimilarArtists()
@@ -318,6 +321,14 @@ QtObject {
     function getPlaylistInfo(id) {
         client.playlist(id, function(err, info) { if (err) _error(err); else if (info) root.cachePlaylist(info) })
     }
+    // 404 = the album has no review; answered with empty text, no error.
+    // - Claude Generated
+    function getAlbumReview(id) {
+        client.albumReview(id, function(err, text) {
+            if (err) { _error(err); root.albumReview(String(id), ""); return }
+            root.albumReview(String(id), text || "")
+        })
+    }
     function getMixInfo(id) {
         client.mix(id, function(err, m) { if (err) _error(err); else if (m.info) root.cacheMix(m.info) })
     }
@@ -401,6 +412,9 @@ QtObject {
     function playArtistTracks(id, mode) {
         _load("artist_top", id, function(cb) { client.artistTopTracks(id, cb) }, mode)
     }
+    function playArtistAllTracks(id, mode) {
+        _load("artist_all", id, function(cb) { client.artistAllTracks(id, cb) }, mode)
+    }
     function playArtistRadio(id, mode) {
         _load("artist_radio", id, function(cb) { client.artistRadio(id, cb) }, mode)
     }
@@ -428,6 +442,16 @@ QtObject {
     function getArtistRadio(id) { _feed(function(cb) { client.artistRadio(id, cb) }, "cacheTrack", "radioTrackofArtist") }
     function getAlbumsofArtist(id) { _feed(function(cb) { client.artistAlbums(id, cb) }, "cacheAlbum", "albumofArtist") }
     function getTopTracksofArtist(id) { _feed(function(cb) { client.artistTopTracks(id, cb) }, "cacheTrack", "topTrackofArtist") }
+    function getAllTracksofArtist(id) {
+        _busy(function(done) {
+            client.artistAllTracks(id, function(err, tracks) {
+                if (err) _error(err)
+                else for (var i = 0; i < tracks.length; i++) _cacheAndSend("cacheTrack", "allTrackofArtist", tracks[i])
+                root.artistAllTracksFinished(String(id), err ? 0 : tracks.length)
+                done()
+            })
+        })
+    }
 
     function getSimiliarArtist(id) {
         _busy(function(done) {

@@ -151,6 +151,19 @@ CoverBackground {
         enabled: !isPlaying
 
 
+        // Bring the app to the front with the search field ready.
+        // - Claude Generated
+        CoverAction {
+            iconSource: "image://theme/icon-cover-search"
+            onTriggered: {
+                application.activate()
+                if (application.queueOverlay)
+                    application.queueOverlay.goHome()
+                if (application.mainPage)
+                    application.mainPage.showSearch()
+            }
+        }
+
         // Bring the app to the front and show the queue overlay over the
         // current page. - Claude Generated
         CoverAction {

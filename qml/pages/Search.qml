@@ -6,6 +6,12 @@ import "stuff"
 Item {
     id: searchPage
 
+    // Called by the cover's search action. - Claude Generated
+    function focusSearch() {
+        if (tidalApi.loginTrue)
+            searchField.forceActiveFocus()
+    }
+
     // Konstanten
     readonly property int typeTrack: 1
     readonly property int typeAlbum: 2

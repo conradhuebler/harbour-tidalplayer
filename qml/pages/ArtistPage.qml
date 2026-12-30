@@ -23,39 +23,6 @@ Page {
     // - Claude Generated
     readonly property real uiHeight: minPlayerPanel.landscape ? Screen.width : Screen.height
 
-    function processWimpLinks(text) {
-        if (!text) return ""
-        var parts = text.split("[wimpLink")
-        var result = parts[0]
-        for (var i = 1; i < parts.length; i++) {
-            var part = parts[i]
-            try {
-                if (part.indexOf('artistId="') >= 0) {
-                    var idMatch = part.match(/artistId="(\d+)"/)
-                    var textMatch = part.match(/](.*?)\[/)
-                    if (idMatch && textMatch) {
-                        result += '<a href="artist:' + idMatch[1] + '" style="color: ' + Theme.highlightColor + '">' + textMatch[1] + '</a>'
-                        result += part.split("[/wimpLink]")[1] || ""
-                    }
-                } else if (part.indexOf('albumId="') >= 0) {
-                    var idMatch = part.match(/albumId="(\d+)"/)
-                    var textMatch = part.match(/](.*?)\[/)
-                    if (idMatch && textMatch) {
-                        result += '<a href="album:' + idMatch[1] + '" style="color: ' + Theme.highlightColor + '">' + textMatch[1] + '</a>'
-                        result += part.split("[/wimpLink]")[1] || ""
-                    }
-                } else {
-                    result += "[wimpLink" + part
-                }
-            } catch (e) {
-                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                    console.log("Fehler beim Verarbeiten eines Links:", e)
-                result += "[wimpLink" + part
-            }
-        }
-        return result
-    }
-
     allowedOrientations: Orientation.All
 
     SilicaFlickable {
@@ -63,18 +30,9 @@ Page {
         anchors {
             fill: parent
             rightMargin: minPlayerPanel.reservedRight
+            bottomMargin: miniPlayerPanel.reservedBottom
         }
-        contentHeight: mainColumn.height + Theme.paddingLarge + getBottomOffset()
-        height: parent.height + miniPlayerPanel.height + getBottomOffset()
-
-        function getBottomOffset()
-        {
-            // Landscape: the player sits on the right edge, so it
-            // costs no height here. - Claude Generated
-            if (minPlayerPanel.landscape) return 0
-            if (minPlayerPanel.open) return ( 1.2 * minPlayerPanel.height )
-            return minPlayerPanel.height * 0.4
-        }
+        contentHeight: mainColumn.height + Theme.paddingLarge
 
 
         PullDownMenu {
@@ -182,26 +140,15 @@ Page {
                                 contentHeight: bioText.height
                                 clip: true
 
-                                Label {
+                                WimpText {
                                     id: bioText
+                                    onTapped: if (sourceText !== "")
+                                        pageStack.push(Qt.resolvedUrl("TextPage.qml"),
+                                                       { heading: artistName.text, sourceText: sourceText })
                                     width: parent.width
                                     wrapMode: Text.WordWrap
-                                    textFormat: Text.RichText
                                     color: Theme.secondaryColor
                                     font.pixelSize: Theme.fontSizeSmall
-
-                                    onLinkActivated: {
-                                        var parts = link.split(":")
-                                        if (parts.length === 2) {
-                                            if (parts[0] === "artist") {
-                                                pageStack.push(Qt.resolvedUrl("ArtistPage.qml"),
-                                                             { artistId: parseInt(parts[1]) })
-                                            } else if (parts[0] === "album") {
-                                                pageStack.push(Qt.resolvedUrl("AlbumPage.qml"),
-                                                             { albumId: parseInt(parts[1]) })
-                                            }
-                                        }
-                                    }
                                 }
                             }
 
@@ -263,13 +210,11 @@ Page {
                 }
             }
 
-            SectionHeader {
-                text: qsTr("Popular tracks")
-            }
-
             Flow {
                 id: artistControlBar
                 spacing: Theme.paddingMedium
+                // three buttons share one line - Claude Generated
+                readonly property real buttonWidth: (width - 2 * spacing) / 3
                 anchors {
                     left: parent.left
                     right: parent.right
@@ -279,9 +224,10 @@ Page {
                 Button {
                     id: playButton
                     text: qsTr("Top tracks")
-                    width: (artistControlBar.width - artistControlBar.spacing) / 2
+                    width: artistControlBar.buttonWidth
+                    preferredWidth: Theme.buttonWidthExtraSmall   // small font
                     icon.source: "image://theme/icon-m-play"
-                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                    icon.sourceSize: Qt.size(Theme.iconSizeExtraSmall, Theme.iconSizeExtraSmall)
                     enabled: topTracks.model.count > 0
                     onClicked: playlistManager.replaceWithArtistTopTracks(artistId)
                 }
@@ -289,10 +235,27 @@ Page {
                 Button {
                     id: playRadioButton
                     text: qsTr("Radio")
-                    width: (artistControlBar.width - artistControlBar.spacing) / 2
+                    width: artistControlBar.buttonWidth
+                    preferredWidth: Theme.buttonWidthExtraSmall   // small font
                     icon.source: "image://theme/icon-m-play"
-                    icon.sourceSize: Qt.size(Theme.iconSizeSmall, Theme.iconSizeSmall)
+                    icon.sourceSize: Qt.size(Theme.iconSizeExtraSmall, Theme.iconSizeExtraSmall)
                     onClicked: playlistManager.replaceWithArtistRadio(artistId)
+                }
+
+                // New page with the full paged track list - Claude Generated
+                Button {
+                    id: allTracksButton
+                    text: qsTr("All tracks")
+                    width: artistControlBar.buttonWidth
+                    preferredWidth: Theme.buttonWidthExtraSmall   // small font
+                    icon.source: "image://theme/icon-m-media-songs"
+                    icon.sourceSize: Qt.size(Theme.iconSizeExtraSmall, Theme.iconSizeExtraSmall)
+                    enabled: artistId > 0
+                    onClicked: pageStack.push(Qt.resolvedUrl("ArtistTracksPage.qml"),
+                                              { artistId: artistId, artistTitle: artistName.text,
+                                                // not the placeholder icon
+                                                artistImage: String(coverImage.source).indexOf("image://theme/") === 0
+                                                             ? "" : String(coverImage.source) })
                 }
             }
 
@@ -301,6 +264,10 @@ Page {
                 width: parent.width
                 color: Theme.primaryColor
                 horizontalAlignment: Qt.AlignHCenter
+            }
+
+            SectionHeader {
+                text: qsTr("Popular tracks")
             }
 
             TrackList {
@@ -394,8 +361,12 @@ Page {
                 if (artistData.bio) {
                     if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                         console.log("Verarbeite Bio...")
-                    var processedBio = processWimpLinks(artistData.bio)
-                    bioText.text = processedBio
+                    bioText.sourceText = artistData.bio
+                } else {
+                    // A cached entry may predate the bio (or come from search):
+                    // ask Tidal for it, onCacheArtist fills it in later.
+                    // - Claude Generated
+                    tidalApi.requestArtistInfo(artistId)
                 }
                 initialized = true
                 return
@@ -435,24 +406,26 @@ Page {
         }
 
         onCacheArtist: {
-            if (initialized) {
+            if (artistId != artist_info.artistid) {
                 return
             }
-            if (artistId == artist_info.artistid) {
-                artistPage.loadFailed = false
+            artistPage.loadFailed = false
+            if (!initialized) {
                 if (!artist_info.image) {
                     artist_info.image = "image://theme/icon-m-media-artists"
                 }
                 header.title = artist_info.name
                 artistName.text = artist_info.name
                 coverImage.source = artist_info.image
-                if (artist_info.bio) {
-                    if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
-                        console.log("Verarbeite Bio...")
-                    var processedBio = processWimpLinks(artist_info.bio)
-                    bioText.text = processedBio
-                }
                 initialized = true
+            }
+            // The bio arrives as a second cacheArtist after the basics; take
+            // it also when the page was already filled from cache.
+            // - Claude Generated
+            if (artist_info.bio && bioText.sourceText !== artist_info.bio) {
+                if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
+                    console.log("Verarbeite Bio...")
+                bioText.sourceText = artist_info.bio
             }
         }
 

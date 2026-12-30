@@ -45,6 +45,9 @@ Item {
     signal cachePlaylist(var playlist_info)
     signal albumofArtist(var album_info)
     signal topTracksofArtist(var track_info)
+    signal allTracksofArtist(var track_info)
+    signal artistAllTracksFinished(string artist, int count)
+    signal albumReview(string album, string text)
     signal radioTrackofArtist(var track_info)
     signal similarArtist(var artist_info)
 
@@ -326,6 +329,18 @@ Item {
 
             py.setHandler('TopTrackofArtist', function(track_info) {
                 tidalApi.topTracksofArtist(track_info)
+            })
+
+            py.setHandler('allTrackofArtist', function(track_info) {
+                tidalApi.allTracksofArtist(track_info)
+            })
+
+            py.setHandler('artistAllTracksFinished', function(artist, count) {
+                tidalApi.artistAllTracksFinished(artist, count)
+            })
+
+            py.setHandler('albumReview', function(album, text) {
+                tidalApi.albumReview(album, text)
             })
 
             py.setHandler('RadioTrackofArtist', function(track_info) {
@@ -1174,6 +1189,7 @@ Item {
         "playlist":         "tidal.Tidaler.playPlaylist",
         "mix":              "tidal.Tidaler.playMix",
         "artist_top":       "tidal.Tidaler.playArtistTracks",
+        "artist_all":       "tidal.Tidaler.playArtistAllTracks",
         "artist_radio":     "tidal.Tidaler.playArtistRadio",
         "continue":         "tidal.Tidaler.playContinuation",
     })
@@ -1270,6 +1286,17 @@ Item {
 
     function getTopTracksofArtist(artistid) {
         pythonTidal.call('tidal.Tidaler.getTopTracksofArtist', [artistid])
+    }
+
+    // All tracks of an artist, paged and capped in the REST client.
+    // - Claude Generated
+    function getAllTracksofArtist(artistid) {
+        pythonTidal.call('tidal.Tidaler.getAllTracksofArtist', [artistid])
+    }
+
+    // - Claude Generated
+    function getAlbumReview(id) {
+        pythonTidal.call('tidal.Tidaler.getAlbumReview', [id])
     }
 
     function getArtistRadio(artistid) {

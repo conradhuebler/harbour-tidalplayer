@@ -23,50 +23,62 @@ Dialog {
     allowedOrientations: Orientation.All
     canAccept: name.length > 0 && !nameTaken
 
-    Column {
-        width: parent.width
-
-        DialogHeader {
-            title: dialog.dialogTitle
-            acceptText: dialog.acceptLabel
+    SilicaFlickable {
+        anchors {
+            fill: parent
+            rightMargin: miniPlayerPanel.reservedRight
+            bottomMargin: miniPlayerPanel.reservedBottom
         }
+        contentHeight: column.height + Theme.paddingLarge
 
-        TextField {
-            id: nameField
+        Column {
+            id: column
             width: parent.width
-            label: dialog.nameTaken ? qsTr("A playlist with this name already exists") : qsTr("Name")
-            placeholderText: qsTr("Name")
-            errorHighlight: dialog.nameTaken
-            text: dialog.initialName
-            EnterKey.enabled: dialog.canAccept
-            EnterKey.iconSource: "image://theme/icon-m-enter-accept"
-            EnterKey.onClicked: dialog.accept()
-        }
 
-        ComboBox {
-            id: locationBox
-            visible: dialog.choosesLocation
-            width: parent.width
-            label: qsTr("Keep it")
-            currentIndex: 0
-            menu: ContextMenu {
-                MenuItem { text: qsTr("On this device") }
-                MenuItem { text: qsTr("On Tidal") }
-                MenuItem { text: qsTr("On both, synchronized") }
+            DialogHeader {
+                title: dialog.dialogTitle
+                acceptText: dialog.acceptLabel
+            }
+
+            TextField {
+                id: nameField
+                width: parent.width
+                label: dialog.nameTaken ? qsTr("A playlist with this name already exists") : qsTr("Name")
+                placeholderText: qsTr("Name")
+                errorHighlight: dialog.nameTaken
+                text: dialog.initialName
+                EnterKey.enabled: dialog.canAccept
+                EnterKey.iconSource: "image://theme/icon-m-enter-accept"
+                EnterKey.onClicked: dialog.accept()
+            }
+
+            ComboBox {
+                id: locationBox
+                visible: dialog.choosesLocation
+                width: parent.width
+                label: qsTr("Keep it")
+                currentIndex: 0
+                menu: ContextMenu {
+                    MenuItem { text: qsTr("On this device") }
+                    MenuItem { text: qsTr("On Tidal") }
+                    MenuItem { text: qsTr("On both, synchronized") }
+                }
+            }
+
+            Label {
+                visible: dialog.choosesLocation
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * x
+                wrapMode: Text.Wrap
+                font.pixelSize: Theme.fontSizeExtraSmall
+                color: Theme.secondaryColor
+                text: locationBox.currentIndex === 0 ? qsTr("Stays on this phone. You can synchronize it with Tidal later.")
+                      : locationBox.currentIndex === 1 ? qsTr("Created in your Tidal account, available on all your devices.")
+                      : qsTr("Created on Tidal and kept on this phone. Changes are copied in both directions.")
             }
         }
 
-        Label {
-            visible: dialog.choosesLocation
-            x: Theme.horizontalPageMargin
-            width: parent.width - 2 * x
-            wrapMode: Text.Wrap
-            font.pixelSize: Theme.fontSizeExtraSmall
-            color: Theme.secondaryColor
-            text: locationBox.currentIndex === 0 ? qsTr("Stays on this phone. You can synchronize it with Tidal later.")
-                  : locationBox.currentIndex === 1 ? qsTr("Created in your Tidal account, available on all your devices.")
-                  : qsTr("Created on Tidal and kept on this phone. Changes are copied in both directions.")
-        }
+        VerticalScrollDecorator {}
     }
 
     onStatusChanged: {

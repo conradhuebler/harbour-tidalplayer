@@ -657,6 +657,14 @@ id: root
     }
 
     function saveArtistToCache(artistData) {
+        // Search, similar artists and favourites send entries without a bio;
+        // keep the bio of the cached entry instead of overwriting it.
+        // - Claude Generated
+        if (!artistData.bio) {
+            var existing = getArtist(artistData.artistid)
+            if (existing && existing.bio)
+                artistData.bio = existing.bio
+        }
         // PERFORMANCE: Use LRU cache
         addToLRU(artistCache, artistAccessOrder, artistData.artistid, artistData)
         

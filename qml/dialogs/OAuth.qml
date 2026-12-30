@@ -19,6 +19,7 @@ Dialog {
 
     DialogHeader {
         id: dialogHeader
+        width: parent.width - miniPlayerPanel.reservedRight
         title: qsTr("Log in to Tidal")
         acceptText: ""
         cancelText: qsTr("Cancel")
@@ -30,6 +31,7 @@ Dialog {
         anchors.top: dialogHeader.bottom
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.rightMargin: miniPlayerPanel.reservedRight
         height: errorLabel.height + 2 * Theme.paddingLarge
         color: Theme.rgba(Theme.errorColor, 0.3)
         z: 100
@@ -60,6 +62,8 @@ Dialog {
             left: parent.left
             right: parent.right
             bottom: parent.bottom
+            rightMargin: miniPlayerPanel.reservedRight
+            bottomMargin: miniPlayerPanel.reservedBottom
         }
         visible: accountSettings.urlReceived
         httpUserAgent: "Mozilla/5.0 (Mobile; rv:78.0) Gecko/78.0 Firefox/78.0"
@@ -68,15 +72,15 @@ Dialog {
     }
 
     BusyIndicator {
-        anchors.centerIn: parent
+        anchors.centerIn: webView
         size: BusyIndicatorSize.Large
         running: !accountSettings.urlReceived
     }
 
     Label {
         anchors {
-            horizontalCenter: parent.horizontalCenter
-            top: parent.verticalCenter
+            horizontalCenter: webView.horizontalCenter
+            top: webView.verticalCenter
             topMargin: Theme.itemSizeLarge
         }
         visible: !accountSettings.urlReceived

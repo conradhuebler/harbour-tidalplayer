@@ -30,7 +30,9 @@ Item {
     // The page decides what removing means (device list or Tidal playlist).
     signal removeRequested(string trackId)
     property int albumId: -1
-    property string type: "current"  // "playlist" oder "current" oder "album" oder "mix" ("tracklist")
+    // Artist id for type "artist_all" - Claude Generated
+    property int artistId: -1
+    property string type: "current"  // "playlist" oder "current" oder "album" oder "mix" oder "artist_all" ("tracklist")
     property int currentIndex: playlistManager.currentIndex
     property alias model: listModel
     property int totalTracks: playlistManager.totalTracks  // For search field visibility
@@ -434,7 +436,7 @@ Item {
         PullDownMenu {
             // this works only when parent does not define any other menues
             MenuItem {
-                text: qsTr("Play All")
+                text: qsTr("Play all")
                 onClicked: {
                     if (type === "playlist" ) {
                         playlistManager.replaceWithPlaylist(playlistId)
@@ -818,6 +820,14 @@ Item {
             text: qsTr("No Tracks")
             hintText: type === "playlist" ?
                      qsTr("This playlist is empty") :
+                     type === "artist_all" ?
+                     qsTr("This artist has no tracks") :
+                     type === "album" ?
+                     qsTr("This album has no tracks") :
+                     type === "mix" ?
+                     qsTr("This mix has no tracks") :
+                     type === "tracklist" ?
+                     qsTr("This artist has no popular tracks") :
                      qsTr("No tracks in queue")
         }
 
@@ -990,6 +1000,9 @@ Item {
             if (applicationWindow.settings && applicationWindow.settings.debugLevel >= 1)
                 console.log("getMixTracks")
             tidalApi.getMixTracks(playlistId)
+        } else if (type == "artist_all") {
+            // Own signal, so it cannot mix with the artist page's top tracks. - Claude Generated
+            tidalApi.getAllTracksofArtist(artistId)
         } else {
             playlistManager.generateList()
         }
@@ -1080,13 +1093,26 @@ Item {
                 })
             }
         }
+
+        onAllTracksofArtist: {
+            if (type === "artist_all") {
+                listModel.append({
+                    "title": track_info.title,
+                    "artist": track_info.artist,
+                    "album": track_info.album,
+                    "trackid": track_info.trackid,
+                    "duration": track_info.duration,
+                    "image": track_info.image
+                })
+            }
+        }
     }
 
     Connections {
         target: playlistManager
         onTrackInformation: {
             // For current playlist, this is handled by onListChanged -> refreshList() to avoid duplicates
-            if (type !== "current") {
+            if (type !== "current" && type !== "artist_all") {
                 listModel.append({
                     "title": title,
                     "artist": artist,

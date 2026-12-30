@@ -519,6 +519,15 @@ Client.prototype.track = function(id, cb) {
 Client.prototype.album = function(id, cb) {
     this.get("albums/" + id, {}, function(err, j) { cb(err, err ? null : albumInfo(j)); });
 };
+// Album review text; a 404 means there is no review, not an error.
+// - Claude Generated
+Client.prototype.albumReview = function(id, cb) {
+    this.get("albums/" + id + "/review", {}, function(err, j) {
+        if (err && err.status === 404) { cb(null, ""); return; }
+        if (err) { cb(err); return; }
+        cb(null, j && j.text ? String(j.text) : "");
+    });
+};
 Client.prototype.playlist = function(id, cb) {
     this.get("playlists/" + id, {}, function(err, j) { cb(err, err ? null : playlistInfo(j)); });
 };
@@ -561,6 +570,13 @@ Client.prototype.artistTopTracks = function(id, cb) {
     this.get("artists/" + id + "/toptracks", { limit: this.topTracks, offset: 0 }, function(err, j) {
         cb(err, err ? null : mapList(j.items, trackInfo));
     });
+};
+// All tracks of an artist: the same popular-tracks endpoint, paged, capped.
+// - Claude Generated
+Client.prototype.artistAllTracks = function(id, cb) {
+    this.getAll("artists/" + id + "/toptracks", {}, function(err, items) {
+        cb(err, err ? null : mapList(items, trackInfo));
+    }, { max: 500 });
 };
 Client.prototype.artistRadio = function(id, cb) {
     this.get("artists/" + id + "/radio", { limit: 100 }, function(err, j) {

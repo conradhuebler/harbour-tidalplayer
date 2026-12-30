@@ -14,6 +14,20 @@ Page {
     property int currentIndex : 0
     // To enable PullDownMenu, place our content in a SilicaFlickable
 
+    property var searchPage: null
+    property bool _focusSearchPending: false
+
+    // Select the Search tab and focus its field, once it is loaded (the
+    // cover's search action). - Claude Generated
+    function showSearch() {
+        swipeView.currentIndex = 1
+        _focusSearchPending = true
+        if (searchPage) {
+            searchPage.focusSearch()
+            _focusSearchPending = false
+        }
+    }
+
     SilicaFlickable {
         id: flickable
         anchors {
@@ -79,21 +93,12 @@ Page {
                   itemHeight: height
                   orientation: Qt.Horizontal
 
-                  function getBottomOffset()
-                  {
-                      // Landscape: the player sits on the right edge, so it
-                      // costs no height here. - Claude Generated
-                      if (miniPlayerPanel.landscape) return 0
-                      if (miniPlayerPanel.open) return ( 1.2 * miniPlayerPanel.height )
-                      return miniPlayerPanel.height * 0.4
-                  }
-
                   anchors.top: mainPageHeader.bottom
                   anchors.topMargin: Theme.paddingLarge
                   anchors.left: parent.left
                   anchors.right: parent.right
                   anchors.bottom: parent.bottom
-                  anchors.bottomMargin: getBottomOffset()
+                  anchors.bottomMargin: miniPlayerPanel.reservedBottom
                   property var carouselPages: [
                       "Personal.qml",
                       "Search.qml"
@@ -117,6 +122,13 @@ Page {
 
                     onLoaded: {
                     everLoaded = true
+                    if (index === 1) { // Search
+                        firstPage.searchPage = item
+                        if (firstPage._focusSearchPending) {
+                            item.focusSearch()
+                            firstPage._focusSearchPending = false
+                        }
+                    }
                 }
                 
                 // Debug: Log when pages are loaded/unloaded

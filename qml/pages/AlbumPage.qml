@@ -14,6 +14,13 @@ Page {
     property bool initialized: false
     // The request for the album failed: stop the spinner. - Claude Generated
     property bool loadFailed: false
+    // Tidal album review (empty when there is none) - Claude Generated
+    property string reviewText: ""
+
+    function showReview() {
+        pageStack.push(Qt.resolvedUrl("TextPage.qml"),
+                       { heading: albumData ? albumData.title : qsTr("Review"), sourceText: reviewText })
+    }
     Timer {
         id: failTimer
         interval: 4000
@@ -63,7 +70,8 @@ Page {
                         var dialog = pageStack.push(Qt.resolvedUrl("../dialogs/PlaylistNameDialog.qml"), {
                             dialogTitle: qsTr("Save as playlist"),
                             initialName: albumData.title,
-                            askLocation: true
+                            askLocation: true,
+                            acceptLabel: qsTr("Save")
                         })
                         dialog.accepted.connect(function() {
                             saveAlbumAsPlaylist(dialog.name, dialog.location)
@@ -122,7 +130,7 @@ Page {
                     width: parent.width
                     height: parent.height
                     spacing: Theme.paddingMedium
-                    anchors.margins: Theme.paddingMedium
+                    x: Theme.paddingMedium
 
                     CoverArt {
                         id: coverImage
@@ -154,7 +162,7 @@ Page {
                     }
 
                     Column {
-                        width: parent.width - coverImage.width - 2* parent.spacing //- Theme.paddingLarge //* 2
+                        width: parent.width - coverImage.width - 2 * parent.spacing - Theme.paddingMedium
                         height: parent.height
                         spacing: Theme.paddingSmall
                         anchors.verticalCenter: parent.verticalCenter
@@ -262,12 +270,51 @@ Page {
             color: Theme.primaryColor
             horizontalAlignment: Qt.AlignHCenter
         }
+
+        // Album review: the first lines; the whole text has its own page.
+        // - Claude Generated
+        Column {
+            id: reviewSection
+            width: parent.width
+            spacing: Theme.paddingSmall
+            visible: albumPage.reviewText.length > 0
+
+            SectionHeader {
+                text: qsTr("Review")
+            }
+
+            Item {
+                id: reviewPreview
+                readonly property real maxHeight: Math.ceil(Theme.fontSizeSmall * 1.3) * 3
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                height: Math.min(reviewLabel.height, maxHeight)
+                clip: true
+
+                WimpText {
+                    id: reviewLabel
+                    width: reviewPreview.width
+                    sourceText: albumPage.reviewText
+                    color: Theme.secondaryColor
+                    font.pixelSize: Theme.fontSizeSmall
+                    wrapMode: Text.WordWrap
+                    onTapped: albumPage.showReview()
+                }
+            }
+
+            Button {
+                x: Theme.horizontalPageMargin
+                visible: reviewLabel.height > reviewPreview.maxHeight
+                text: qsTr("Read more")
+                onClicked: albumPage.showReview()
+            }
+        }
+
         TrackList {
                 id: trackList
                 width: parent.width
-                height: albumPage.height - y
-                        - (!minPlayerPanel.landscape && minPlayerPanel.open
-                           ? minPlayerPanel.height * 0.6 : 0)
+                height: Math.max(Theme.itemSizeMedium * 4,
+                        albumPage.height - y - minPlayerPanel.reservedBottom)
                 type: "album"
                 albumId: albumPage.albumId
             }
@@ -290,6 +337,8 @@ Page {
 
     Component.onCompleted: {
         if (albumId > 0) {
+            // The review is not part of the cached album entry. - Claude Generated
+            tidalApi.getAlbumReview(albumId)
             albumData = cacheManager.getAlbumInfo(albumId)
             if (albumData) {
                 initialized = true
@@ -314,6 +363,12 @@ Page {
     Connections {
 
         target: tidalApi
+        onAlbumReview: {
+            if (String(album) === String(albumId)) {
+                albumPage.reviewText = text
+            }
+        }
+
         onBackendError: {
             // an error may belong to something else: only a page still empty after a moment has failed
             if (albumData === null) failTimer.restart()

@@ -668,6 +668,9 @@ Item {
     function playNextArtistTopTracks(id)    { _loadCollection("artist_top", id, "play_next") }
     function queueArtistTopTracks(id)       { _loadCollection("artist_top", id, "queue") }
 
+    // --- all artist tracks (paged, capped) - Claude Generated ---
+    function replaceWithArtistAllTracks(id) { _loadCollection("artist_all", id, "replace") }
+
     // --- artist radio ---
     function replaceWithArtistRadio(id) { _loadCollection("artist_radio", id, "replace") }
     function appendArtistRadio(id)      { _loadCollection("artist_radio", id, "append") }

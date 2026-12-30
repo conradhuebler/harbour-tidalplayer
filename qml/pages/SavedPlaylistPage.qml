@@ -202,10 +202,8 @@ Page {
 
         function getBottomOffset()
         {
-            // Landscape: the player sits on the right edge, not below. - Claude Generated
-            if (minPlayerPanel.landscape) return 0
-            if (minPlayerPanel.open) return ( 0.6 * minPlayerPanel.height )
-            return minPlayerPanel.height * 0.2
+            // Everything the player covers; 0 in landscape. - Claude Generated
+            return minPlayerPanel.reservedBottom
         }
 
         TrackList {
@@ -240,9 +238,7 @@ Page {
 
             function getBottomOffset()
             {
-                if (minPlayerPanel.landscape) return 0
-                if (minPlayerPanel.open) return ( 0.6 * minPlayerPanel.height )
-                return 0
+                return minPlayerPanel.reservedBottom
             }
         }
     }
